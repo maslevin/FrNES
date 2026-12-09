@@ -696,7 +696,9 @@ static inline void autosave_check(uint32_t frame) {
     }
 }
 
-// on exit: waits for a write in flight, then saves if the RAM changed since the last save
+// on exit: waits for a write in flight, then saves if the RAM changed since the last save (not in playback builds,
+// which don't save: frnes_run_movie's exit)
+#if !defined(FRNES_PLAYBACK_PATH)
 __attribute__((cold, noinline)) static void battery_save(uint32_t frames) {
 #ifdef FRNES_NO_SAVE
     printf("SAVE not written: built with FRNES_NO_SAVE\n");
@@ -725,6 +727,7 @@ __attribute__((cold, noinline)) static void battery_save(uint32_t frames) {
         battery_saved_crc = battery_file_crc = crc;
     }
 }
+#endif
 
 #if defined(FRNES_RECORD) || defined(FRNES_PLAYBACK_PATH)
 /*

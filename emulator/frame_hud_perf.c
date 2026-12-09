@@ -239,8 +239,12 @@ PERF_TEXT static void text_line(void* texture, uint32_t line, const char* str, u
 
 // the text's words (here, not as string literals: those would be in this file's .rodata, among the others), each name
 // with its colon and its value right after it ("IC:12.3 OC:45.6" fits the line's 16 columns)
-static const char word_ic[] PERF_RODATA = "IC:", word_oc[] PERF_RODATA = " OC:", word_ppu[] PERF_RODATA = "PPU:",
-    word_slo[] PERF_RODATA = " SLO:", word_exp[] PERF_RODATA = "EXP:";
+// (in this order in .rodata: PPU / SLO only where HUD_SAMPLES shows them)
+static const char word_ic[] PERF_RODATA = "IC:", word_oc[] PERF_RODATA = " OC:";
+#ifdef HUD_SAMPLES
+static const char word_ppu[] PERF_RODATA = "PPU:", word_slo[] PERF_RODATA = " SLO:";
+#endif
+static const char word_exp[] PERF_RODATA = "EXP:";
 
 // "12.3" from tenths, after 'out'; the end
 PERF_TEXT static char* put_tenths(char* out, uint32_t tenths) {

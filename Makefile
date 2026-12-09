@@ -277,7 +277,7 @@ $(RELEXE): $(if $(PLACE),$(RELDIR)/shlelf_place.xc) $(RELOBJS) $(RELDIR)/frnes_h
 	$(KOS_CC) $(KOS_CFLAGS) $(KOS_LDFLAGS) -L$(RELDIR) $(HOT_DATA_LDFLAGS) $(KOS_START) -o $(RELEXE) $(RELOBJS) -lpng -lz -lm -lbz2 -lkosfat -lsh4zam $(KOS_LIBS)
 	[ -n "$(PLACE)" ] || python3 tools/hot_frame_check.py $(RELDIR)/map.txt $(HOT_DATA_SRCS)
 	[ "$(HOT_SLOTS_LOOSE)" = 1 ] || [ -n "$(PLACE)" ] || python3 tools/hot_text_check.py $(RELEXE) $(RELDIR)/map.txt
-	python3 tools/data_budget.py $(RELDIR)/map.txt
+	python3 tools/data_budget.py $(RELDIR)/map.txt $(if $(PLAYBACK),--playback)
 	[ "$(HOT_SLOTS_LOOSE)" = 1 ] || python3 tools/oc_conflict_check.py $(OC_CHECK_FLAGS) $(if $(PLACE),--warn) $(RELEXE) $(RELDIR)/map.txt
 	$(KOS_STRIP) $(RELEXE)
 	$(KOS_OBJCOPY) -R .stack -O binary $(RELEXE) $(RELBIN)

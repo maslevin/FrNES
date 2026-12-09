@@ -118,7 +118,12 @@ def headroom_warnings(text):
     return []
 
 
-def bss_order_warnings(map_path, text):
+# pinned sections a playback build (make release PLAYBACK=...: no saves) leaves out of its link, the battery RAM's
+# autosave state (main.c autosave_check): absent there by design, not renamed
+PLAYBACK_ABSENT = {".bss.autosave_waiting", ".bss.autosave_last_write"}
+
+
+def bss_order_warnings(map_path, text, playback=False):
     """a warning for each section the build's bss_order.ld (tools/bss_order.py, copied next to the map) pins that the
     link doesn't have: renamed or gone, its pin does nothing (and its old place stays empty)"""
     order = os.path.join(os.path.dirname(map_path), "bss_order.ld")
@@ -126,7 +131,7 @@ def bss_order_warnings(map_path, text):
         return []
     have = set(re.sub(r"\.lto_priv\.\d+$", "", n) for n in re.findall(r"^ (\.bss\.\S+)", text, re.M))
     pinned = re.findall(r"^\*\((\.bss\.\S+) ", open(order).read(), re.M)
-    missing = [n for n in pinned if n not in have]
+    missing = [n for n in pinned if (n not in have) and not (playback and (n in PLAYBACK_ABSENT))]
     if missing:
         return ["%d .bss section(s) tools/bss_order pins aren't in the link (renamed or gone: tools/bss_order_regen.sh): %s"
                 % (len(missing), " ".join(missing[:8]))]
@@ -150,11 +155,12 @@ def heap_errors(text):
 
 def main():
     hot_rodata = "--hot-rodata" in sys.argv
-    map_path = [a for a in sys.argv[1:] if a != "--hot-rodata"][0]
+    playback = "--playback" in sys.argv
+    map_path = [a for a in sys.argv[1:] if a not in ("--hot-rodata", "--playback")][0]
     text = open(map_path).read()
     data = re.search(r"^\.data\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", text, re.M)
     if not data:
-        sys.exit("data_budget.py: no .data in %s" % sys.argv[1])
+        sys.exit("data_budget.py: no .data in %s" % map_path)
     data_size = int(data.group(2), 16)
     errors = []
     if data_size > DATA_BUDGET:
@@ -165,7 +171,7 @@ def main():
     for w in bss_w:
         print("data_budget.py: warning: %s" % w)
     errors += heap_errors(text)
-    for w in bss_order_warnings(map_path, text):
+    for w in bss_order_warnings(map_path, text, playback):
         print("data_budget.py: warning: %s" % w)
     room = rodata_room(text)
     if room:
