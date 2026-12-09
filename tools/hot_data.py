@@ -103,6 +103,10 @@ KNOWN_COLD = {
     # apu_synth.c
     "chunk", "fds", "fds_reciprocal", "n163", "n163_reciprocal", "opll_attenuation", "opll_sine", "pulse_mix",
     "ring", "s5b", "s5b_volume", "synth_frame_end", "tap_buffer", "tnd_mix", "vrc6", "vrc7", "write_log",
+    # (added in 1.0.0 and linked with ordinary data since: classified where they already were, so the block and the
+    # speed don't change. The average_* ones are summed on every synthesis run, as pulse / triangle in HOT are: moving
+    # them to HOT is a candidate, behind an A/B on a console)
+    "average_cycles", "average_pulse", "average_triangle", "mmc5_average_cycles", "mmc5_average_sum", "output_options",
     # mapper.c
     "mapper_save_written", "prg_ram_disabled", "n163_address", "n163_counter", "n163_nametable", "n163_ram", "n163_write_protect",
     "rambo_a12", "rambo_a12_low_cycle", "tc0690_a12", "tc0690_a12_low_cycle", "tc0690_counter", "tc0690_delay", "tc0690_enabled", "tc0690_jetsons",

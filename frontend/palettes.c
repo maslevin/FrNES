@@ -24,7 +24,8 @@ static int compare_names(const void* a, const void* b) {
 // a palette's first 64 colors from its file; 0, or -1 if it couldn't be read
 static int palette_read(const char* name, uint8 rgb[192]) {
 	char path[96];
-	snprintf(path, sizeof(path), "%s/%s.pal", PALETTE_DIRECTORY, name);
+	// (names are under PALETTE_NAME_LENGTH, palettes_scan: the precision tells the compiler so)
+	snprintf(path, sizeof(path), "%s/%.*s.pal", PALETTE_DIRECTORY, PALETTE_NAME_LENGTH - 1, name);
 	file_t handle = fs_open(path, O_RDONLY);
 	if (handle == -1) {
 		return -1;
@@ -102,7 +103,7 @@ void palettes_choose(int index) {
 	int read = palette_read(names[index], rgb);
 	// (the default is the emulator's own colors: it needs none passed)
 	int is_default = strcmp(names[index], PALETTE_DEFAULT) == 0;
-	snprintf(options.palette_name, sizeof(options.palette_name), "%s", is_default ? "" : names[index]);
+	snprintf(options.palette_name, sizeof(options.palette_name), "%.*s", PALETTE_NAME_LENGTH - 1, is_default ? "" : names[index]);
 	options.emulator.palette_set = (!is_default && (read == 0)) ? 1 : 0;
 	for (int i = 0; i < 64; i++) {
 		uint8 r = 0, g = 0, b = 0;

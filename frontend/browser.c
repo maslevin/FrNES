@@ -263,7 +263,7 @@ static int browser_list_step() {
 			}
 		} else {
 			errno = 0;
-			dirent_t* entry = fs_readdir(listing.handle);
+			const dirent_t* entry = fs_readdir(listing.handle);
 			if (entry == NULL) {
 				// (the end of the directory, or a read that failed: an SD card's block that didn't come back, which
 				// would otherwise show as an empty folder)
@@ -704,7 +704,8 @@ void browser_handle(uint32 input) {
 		// B gives up on the listing: back to the devices
 		if (input & INPUT_BACK) {
 			browser_list_cancel();
-			snprintf(status, sizeof(status), "Stopped reading %s", directory);
+			// (the status line's width: a long directory's name ends there)
+			snprintf(status, sizeof(status), "Stopped reading %.*s", (int)sizeof(status) - 17, directory);
 			browser_enter("", 0);
 			return;
 		}
@@ -772,12 +773,10 @@ void browser_handle(uint32 input) {
 		if (entry -> is_directory) {
 			if (directory[0] == '\0') {
 				snprintf(path, sizeof(path), "%s", entry -> name);
-			} else if ((strlen(directory) + 1 + strlen(entry -> name)) >= sizeof(path)) {
+			} else if (snprintf(path, sizeof(path), "%s/%s", directory, entry -> name) >= (int)sizeof(path)) {
 				snprintf(status, sizeof(status), "Path too long");
 				info_index = -1;
 				return;
-			} else {
-				snprintf(path, sizeof(path), "%s/%s", directory, entry -> name);
 			}
 			status[0] = '\0';
 			browser_enter(path, 0);

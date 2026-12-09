@@ -10,7 +10,10 @@ include $(KOS_BASE)/Makefile.rules
 # KOS master, and the default ROM's name has spaces): the same two rules with the names escaped
 ROMDISK_DIR = romdisk
 ROMDISK_FILES := $(shell find $(ROMDISK_DIR) -type f ! -name .DS_Store ! -name .gitignore ! -name Thumbs.db 2>/dev/null | sed 's/ /\\ /g')
-romdisk.img: $(ROMDISK_FILES)
+# (and its directories: a file taken out changes its directory's time and nothing else, and a romdisk.img still holding
+# it, which was 7 MB once, put .rodata past .hotdata's fixed address at the link)
+ROMDISK_DIRS := $(shell find $(ROMDISK_DIR) -type d 2>/dev/null | sed 's/ /\\ /g')
+romdisk.img: $(ROMDISK_FILES) $(ROMDISK_DIRS)
 	$(KOS_GENROMFS) -f romdisk.img -d $(ROMDISK_DIR) -v -x .gitignore -x .DS_Store -x Thumbs.db
 
 romdisk.o: romdisk.img $(KOS_BASE)/utils/bin2c/bin2c

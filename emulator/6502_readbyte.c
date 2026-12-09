@@ -163,7 +163,11 @@ FRNES_HOT(8_read) uint8 read_byte_6502_c(uint16 address) {
             case 0x4017: {
                 // (port n's latch, bit and extra bits: PAD1_ / PAD2_, 2 bytes apart, the extras 1 apart)
                 uint32_t n = address & 1;
-                uint8_t* latch = &cpu_registers -> PAD1_Latch + 2 * n;
+                // (latch[1] is PAD1_Bit / PAD2_Bit, 6502_registers.h checks the layout. Through uintptr_t: as a pointer
+                // into PAD1_Latch the compiler takes the writes to latch[1] as past its one byte, -Wstringop-overflow,
+                // at LTO's link too, where a pragma doesn't reach. The same arithmetic and code as before; rewritten
+                // from the struct's base the function came out 4 bytes shorter, its literal pool moved)
+                uint8_t* latch = (uint8_t*)((uintptr_t)&cpu_registers -> PAD1_Latch + 2 * n);
                 if (cpu_registers -> PAD_Strobe) {
                     latch[1] = 0;
                 }

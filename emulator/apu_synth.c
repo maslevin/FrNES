@@ -2973,7 +2973,9 @@ void apu_synth_pace(float frames_per_second) {
     cycles_per_sample_fp = (uint32_t)(cycles * (1.0f + correction) * 65536.0f);
 }
 
-// (sound off: the samples the frames made less the ones the time since would have played, at 44.1 kHz)
+// (sound off: the samples the frames made less the ones the time since would have played, at 44.1 kHz; called only
+// where FRNES_SYNTH_OUTLINE is set, below)
+#ifdef FRNES_SYNTH_OUTLINE
 static FRNES_COLD_TEXT uint32_t sound_off_poll(void) {
     const uint64_t now = timer_us_gettime64();
     uint64_t played = (now - output_options.off_last_us) * APU_SYNTH_SAMPLE_RATE + output_options.off_rest;
@@ -2985,6 +2987,7 @@ static FRNES_COLD_TEXT uint32_t sound_off_poll(void) {
     output_options.off_level = (level > 0) ? (int32_t)level : 0;
     return (uint32_t)output_options.off_level;
 }
+#endif
 
 uint32_t apu_synth_poll() {
 #ifdef FRNES_SYNTH_OUTLINE

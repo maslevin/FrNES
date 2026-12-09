@@ -249,7 +249,9 @@ static int autorom_path(char* path, size_t size) {
 /*                main() : Application main                          */
 /*                                                                   */
 /*===================================================================*/
-int main() {
+int main(int argc, char** argv) {
+	(void)argc;
+	(void)argv;
 	printf("FrNES %s starting\n", APP_VERSION);
 	// (the recording's saves on the core's save thread put the SD card's cache on the card after each one)
 	autosave_file_sync = sd_card_sync;

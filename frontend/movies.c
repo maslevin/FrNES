@@ -257,7 +257,10 @@ static int game_find(const Movie_Game* game, char* rom, size_t size) {
 			continue;
 		}
 		looked++;
-		snprintf(rom, size, "%s/%s", directory, entry -> name);
+		// (a path cut short isn't the file: skipped)
+		if (snprintf(rom, size, "%s/%s", directory, entry -> name) >= (int)size) {
+			continue;
+		}
 		if (rom_matches(game, rom)) {
 			found = 0;
 		}

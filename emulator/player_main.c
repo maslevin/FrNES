@@ -22,7 +22,9 @@ static const char* const soak_roms[] = {
     "/pc/roms/missing.nes"
 };
 
-int main() {
+int main(int argc, char** argv) {
+    (void)argc;
+    (void)argv;
     for (uint32_t round = 0; round < FRNES_SOAK; round++) {
         for (uint32_t i = 0; i < sizeof(soak_roms) / sizeof(soak_roms[0]); i++) {
             int result = frnes_run(soak_roms[i]);
@@ -51,7 +53,9 @@ const char (*frnes_cheats(void))[9] {
 
 // player builds: the ROM picked at build time, then back to dc-load-ip
 #ifndef FRNES_SOAK
-int main() {
+int main(int argc, char** argv) {
+    (void)argc;
+    (void)argv;
     frnes_run(FRNES_ROM_PATH);
     return 0;
 }

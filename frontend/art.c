@@ -124,7 +124,10 @@ static int art_lookup(const char* rom_path, Art_Game* game) {
 		}
 		for (uint32 p = 0; p < NUM_PLACES; p++) {
 			char folder[128];
-			snprintf(folder, sizeof(folder), "%s/%s", places[p], keys[k]);
+			// (a folder name cut short would be some other game's)
+			if (snprintf(folder, sizeof(folder), "%s/%s", places[p], keys[k]) >= (int)sizeof(folder)) {
+				continue;
+			}
 			if (read_info(folder, game) == 0) {
 				return 0;
 			}

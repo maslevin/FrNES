@@ -40,6 +40,13 @@ typedef struct {
     uint16_t IO_PC;
 } _6502_registers_t;
 
+// (the $4016 / $4017 reads reach port n's latch and bit as PAD1_Latch + 2n and + 2n + 1, and its extra bits as
+// PAD1_Extra + n: 6502_readbyte.c)
+_Static_assert(offsetof(_6502_registers_t, PAD1_Bit) == offsetof(_6502_registers_t, PAD1_Latch) + 1, "PAD1_Bit");
+_Static_assert(offsetof(_6502_registers_t, PAD2_Latch) == offsetof(_6502_registers_t, PAD1_Latch) + 2, "PAD2_Latch");
+_Static_assert(offsetof(_6502_registers_t, PAD2_Bit) == offsetof(_6502_registers_t, PAD1_Latch) + 3, "PAD2_Bit");
+_Static_assert(offsetof(_6502_registers_t, PAD2_Extra) == offsetof(_6502_registers_t, PAD1_Extra) + 1, "PAD2_Extra");
+
 // the controllers past the latches' 8 bits (input.h, mapper_boards.c), in the register page past the Zapper's state
 // (+0x40 and +0x58): each port's next 24 bits inverted (the Four Score's players 3 / 4 and its signature; 0, all 1s,
 // for a pad: the register page's zeroing at each load), taken at the strobe's fall (input_strobe_fall); the Famicom

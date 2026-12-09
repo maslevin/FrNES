@@ -113,7 +113,8 @@ PERF_TEXT void hud_perf_sample(irq_t code, irq_context_t* ctx, void* data) {
     TMU_TCR1 &= ~0x100;  // (UNF)
     const uintptr_t pc = ctx -> pc;
     #define IN(slot, end) ((pc >= (uintptr_t)(slot)) && (pc < (uintptr_t)(end)))
-    if (_frnes_hud_ranges != _frnes_hud_ranges_end) {
+    // (the linker script's two symbols, compared as addresses: as arrays it's -Warray-compare)
+    if ((uintptr_t)_frnes_hud_ranges_end != (uintptr_t)_frnes_hud_ranges) {
         uint32_t class = 0;
         for (const uint32_t* r = _frnes_hud_ranges; r < _frnes_hud_ranges_end; r += 3) {
             if ((pc >= r[0]) && (pc < r[1])) {

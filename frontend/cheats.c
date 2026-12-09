@@ -13,6 +13,7 @@
 #include "game_name.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <zlib/zlib.h>
 #include <strings.h>
 
@@ -50,6 +51,14 @@ static window_data_t data;
 static window_style_t style;
 static window_row_t rows[MAX_ROWS];
 static char row_text[MAX_ROWS][ROW_LENGTH];
+
+// a row's text, cut at ROW_LENGTH on purpose: the window is that wide, and a long name or code text just ends there
+static void __attribute__((format(printf, 2, 3))) row_format(int row, const char* format, ...) {
+	va_list arguments;
+	va_start(arguments, format);
+	vsnprintf(row_text[row], ROW_LENGTH, format, arguments);
+	va_end(arguments);
+}
 static char help_line[96];
 // (a message in the help line, kept over the next update)
 static int keep_help = 0;
@@ -199,7 +208,7 @@ static void library_read_built_in() {
 	if (list == NULL) {
 		return;
 	}
-	char line[512], game_key[96], game_title[96], last_game[128] = "";
+	char line[512], game_key[96], game_title[96], last_game[sizeof(line)] = "";
 	int matching = 0;
 	while (gzgets(list, line, sizeof(line)) != NULL) {
 		line[strcspn(line, "\r\n")] = '\0';
@@ -221,7 +230,8 @@ static void library_read_built_in() {
 			matching = game_key[0] && ((strcmp(game_key, rom_key) == 0) || (strcmp(game_key, rom_title) == 0) ||
 				(strcmp(game_title, rom_key) == 0) || (strcmp(game_title, rom_title) == 0));
 			if (matching && (library_from[0] == '\0')) {
-				snprintf(library_from, sizeof(library_from), "the Game Genie code book (%s)", line);
+				// (shown in a row, which cuts it shorter anyway)
+				snprintf(library_from, sizeof(library_from), "the Game Genie code book (%.*s)", (int)sizeof(library_from) - 28, line);
 			}
 		}
 		if (!matching) {
@@ -255,11 +265,11 @@ static void rows_update() {
 		window_row_t* row = &rows[count];
 		memset(row, 0, sizeof(*row));
 		if (options.cheat_codes[slot][0]) {
-			snprintf(row_text[count], ROW_LENGTH, "%d  %-8s  %s", slot + 1, options.cheat_codes[slot], options.cheat_texts[slot]);
+			row_format(count, "%d  %-8s  %s", slot + 1, options.cheat_codes[slot], options.cheat_texts[slot]);
 			row -> kind = ROW_CHECK;
 			row -> number = options.cheat_on[slot];
 		} else {
-			snprintf(row_text[count], ROW_LENGTH, "%d  (empty)", slot + 1);
+			row_format(count, "%d  (empty)", slot + 1);
 			row -> kind = ROW_TEXT;
 		}
 		row -> label = row_text[count];
@@ -271,20 +281,20 @@ static void rows_update() {
 	memset(&rows[count++], 0, sizeof(window_row_t));
 	memset(&rows[count], 0, sizeof(window_row_t));
 	if (library_count > 0) {
-		snprintf(row_text[count], ROW_LENGTH, "Codes from %s:", library_from);
+		row_format(count, "Codes from %s:", library_from);
 	} else {
-		snprintf(row_text[count], ROW_LENGTH, "No list of codes for this game (see Help)");
+		row_format(count, "No list of codes for this game (see Help)");
 	}
 	rows[count].label = row_text[count];
 	count++;
 	for (int i = 0; i < library_count; i++, count++) {
 		memset(&rows[count], 0, sizeof(window_row_t));
 		if (library[i].count == 0) {
-			snprintf(row_text[count], ROW_LENGTH, "  (%s)", library[i].text);
+			row_format(count, "  (%s)", library[i].text);
 		} else if (library[i].count == 1) {
-			snprintf(row_text[count], ROW_LENGTH, "%-8s  %s", library[i].codes[0], library[i].text);
+			row_format(count, "%-8s  %s", library[i].codes[0], library[i].text);
 		} else {
-			snprintf(row_text[count], ROW_LENGTH, "%-8s+%d %s", library[i].codes[0], library[i].count - 1, library[i].text);
+			row_format(count, "%-8s+%d %s", library[i].codes[0], library[i].count - 1, library[i].text);
 		}
 		rows[count].label = row_text[count];
 	}

@@ -2775,10 +2775,6 @@ static uint32_t cony_clock(uint32_t clocks) {
     return 0;
 }
 
-static uint32_t cony_line_source(void) {
-    return CONY -> enabled && (CONY -> source & 1);
-}
-
 // a rendered line's A12 rises, from the pattern tables PPUCTRL picks (as jy_line_ticks)
 static uint32_t cony_line_ticks(void) {
     uint8_t ctrl = ((const _PPU_registers_t*)((const uint8_t*)cpu_registers + 32)) -> PPUCTRL;
@@ -6283,10 +6279,6 @@ static void smc_apply(void) {
     uint32_t c = s -> control;
     set_ppu_nametable_mirroring((c & 1) ? ((c & 0x10) ? NAMETABLE_MIRRORING_HORIZONTAL : NAMETABLE_MIRRORING_VERTICAL) :
         ((c & 0x10) ? NAMETABLE_MIRRORING_SINGLE_SCREEN_HIGH : NAMETABLE_MIRRORING_SINGLE_SCREEN_LOW));
-}
-
-static uint32_t smc_line_source(void) {
-    return FFE -> enabled && (SMC -> mode & 0x08);
 }
 
 // the PPU's position as J.Y.'s (jy_line_start)
