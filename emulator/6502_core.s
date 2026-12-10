@@ -1338,80 +1338,133 @@ op_4C:  ! JMP abs
     .align 1
 .Lc_aaab:   .word 0xaaab
 
-! taken branch: r1 = signed offset, r11 points after the operand. 3 cycles, 4 when the target is on another page
-branch_taken:
+!---------------------------------------------------------------------------------------------------------------------
+! Branches. BNE, BEQ, BPL and BCC are mostly taken (56-99 % in the recordings: loop ends and wait loops, a quarter of
+! all instructions), so their taken path falls through and ends in a dispatch of its own: no branch is taken on it.
+! BMI and BCS are mostly not taken: their not taken path dispatches inline and the taken one is branch_taken (with
+! the cold BVC / BVS). The page check is swap.b + tst (GCC's idiom); the interrupt poll check is the dispatch's own
+! budget check, as the branch's 3 cycles ending the budget is when a taken branch on its page polls early.
+!---------------------------------------------------------------------------------------------------------------------
+
+! the dispatch for a handler that has already taken its cycles from r12 (exits through the branch_exit stubs, which
+! the 8 bit branches reach)
+.macro DISPATCH_INLINE
+    cmp/hs  r5, r11
+    bt      branch_exit
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      branch_exit_unfetch
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.endm
+
+! a taken branch: r1 = signed offset, r11 points after the operand. 3 cycles, 4 when the target is on another page.
+! A taken branch that stays on its page polls for interrupts before its second cycle, not its last: when it ends the
+! batch, tell cpu_run_devices() (cpu_poll_early), in branch_region_out / branch_budget_out
+.macro TAKEN
     mov     r11, r2
     add     r1, r11
     xor     r11, r2
-    shlr8   r2
-    mov     r2, r0
+    swap.b  r2, r0
     tst     #0xff, r0
-    bf      1f
-    ! a taken branch that stays on the page polls for interrupts before its second cycle, not its last: when it
-    ! ends the batch, tell cpu_run_devices() (cpu_poll_early)
-    mov     r12, r0
-    add     #-3, r0
-    cmp/pl  r0
-    bt      2f
-    mov.l   .Lcpu_poll_early, r2
-    mov     #1, r0
-    mov.b   r0, @r2
-2:  NEXT    3
-1:  ! page crossed: the target may be outside the current region (or wrap past $0000 / $FFFF)
+    bf      branch_page
+    cmp/hs  r5, r11
+    bt      branch_region_out
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.endm
+
+op_30:  ! BMI (taken when N set)
+    mov.b   @r11+, r1
+    mov     r7, r0
+    shlr    r0
+    tst     #0xc0, r0
+    bf      branch_taken
+    add     #-2, r12
+    DISPATCH_INLINE
+op_B0:  ! BCS
+    mov.b   @r11+, r1
+    mov     r6, r0
+    tst     #1, r0
+    bf      branch_taken
+    add     #-2, r12
+    DISPATCH_INLINE
+
+branch_exit:
+    bra     exit_asm
+    nop
+branch_exit_unfetch:
+    bra     exit_asm_unfetch
+    nop
+! page crossed: the target may be outside the current region (or wrap past $0000 / $FFFF)
+branch_page:
     mov     r11, r4
     sub     r14, r4
     extu.w  r4, r4
     bsr     set_region
     nop
     NEXT    4
+! taken on its page, the target outside the region: the branch's 3 cycles, then leave
+branch_region_out:
+    add     #-3, r12
+    cmp/pl  r12
+    bt      branch_exit
+    mov.l   .Lcpu_poll_early, r2
+    mov     #1, r0
+    mov.b   r0, @r2
+    bra     exit_asm
+    nop
+! taken on its page, the next opcode fetched, the budget used up: leave with the PC back on the opcode
+branch_budget_out:
+    mov.l   .Lcpu_poll_early, r2
+    mov     #1, r0
+    mov.b   r0, @r2
+    bra     exit_asm_unfetch
+    nop
+branch_not_taken:
+    add     #-2, r12
+    DISPATCH_INLINE
 
     .align 2
 .Lcpu_poll_early:   .long _cpu_poll_early
 
-.macro BRANCH_ON_T_CLEAR
-    bf      branch_taken
-    NEXT    2
-.endm
-.macro BRANCH_ON_T_SET
-    bt      branch_taken
-    NEXT    2
-.endm
+! BMI, BCS and the cold BVC / BVS
+branch_taken:
+    TAKEN
 
 op_D0:  ! BNE (taken when Z clear: (r7 & 0xff) != 0, T = 0)
-    mov.b   @r11+, r1
     mov     r7, r0
     tst     #0xff, r0
-    BRANCH_ON_T_CLEAR
+    bt/s    branch_not_taken
+    mov.b   @r11+, r1
+    TAKEN
 op_F0:  ! BEQ
-    mov.b   @r11+, r1
     mov     r7, r0
     tst     #0xff, r0
-    BRANCH_ON_T_SET
+    bf/s    branch_not_taken
+    mov.b   @r11+, r1
+    TAKEN
 op_10:  ! BPL (taken when N clear)
-    mov.b   @r11+, r1
     mov     r7, r0
     shlr    r0
     tst     #0xc0, r0
-    BRANCH_ON_T_SET
-op_30:  ! BMI
+    bf/s    branch_not_taken
     mov.b   @r11+, r1
-    mov     r7, r0
-    shlr    r0
-    tst     #0xc0, r0
-    BRANCH_ON_T_CLEAR
+    TAKEN
 op_90:  ! BCC
-    mov.b   @r11+, r1
     mov     r6, r0
     tst     #1, r0
-    BRANCH_ON_T_SET
-op_B0:  ! BCS
+    bf/s    branch_not_taken
     mov.b   @r11+, r1
-    mov     r6, r0
-    tst     #1, r0
-    BRANCH_ON_T_CLEAR
-
-
-
+    TAKEN
 
 ! store r1 to zero page r4, N/Z from r1
 .macro ZP_STORE_NZ
