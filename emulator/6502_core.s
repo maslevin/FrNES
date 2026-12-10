@@ -1,4 +1,7 @@
-! FrNES 1.0.0 - 6502_core.s
+! written by tools/gen_6502_core.py from emulator/6502_core_src.s: don't edit (edit the source and run it)
+! FrNES 1.0.0 - 6502_core_src.s, the 6502 core's hand-written source: tools/gen_6502_core.py writes
+! emulator/6502_core.s from it (each hot handler with its own dispatch, scheduled by tools/sh4_sched.py's pipeline
+! model). After an edit here: python3 tools/gen_6502_core.py > emulator/6502_core.s (or make core)
 !
 ! SH4 assembly 6502 core for the most frequently executed opcodes (see the opcode profile, CPU_PROFILE_OPCODES).
 ! cpu_run() in cpu.c calls cpu_run_asm(budget) and falls back to the C core (cpu_run_c) for one instruction at a
@@ -28,24 +31,6 @@
 !
 ! GBR is not used: KOS code is built with -ftls-model=local-exec and uses GBR as the thread pointer.
 
-    .section .text.hot.1_core, "ax"
-
-! cpu_registers field offsets (6502_registers.h)
-.equ REG_PC,  4
-.equ REG_SP,  6
-.equ REG_S,   7
-.equ REG_A,   8
-.equ REG_X,   9
-.equ REG_Y,   10
-.equ REG_NMI, 11
-.equ REG_IRQ, 12
-.equ REG_DMA, 18
-.equ REG_READ_SKIP, 28
-.equ REG_IO_PC, 30
-
-.equ FRAME_SIZE, 48
-
-! fetch a 16 bit operand into r4
 .macro FETCH16
     mov.b   @r11+, r4
     extu.b  r4, r4
@@ -55,18 +40,11 @@
     or      r0, r4
 .endm
 
-! finish an instruction of n cycles
 .macro NEXT n
     bra     dispatch
     add     #-\n, r12
 .endm
 
-!---------------------------------------------------------------------------------------------------------------------
-! Dummy reads of indexed accesses: the address with the index added to the low byte only, r4 - (r3 << 8) (r4 the
-! effective address, r3 1 when the index crossed a page). Only register reads ($2000-$401F) have side effects, so
-! only those are made, through io_read; over open bus ($4020-$7FFF) the dummy read leaves the operand's high byte
-! on the data bus (see dummy_io). DUMMY_RD keeps r3 and r4.
-!---------------------------------------------------------------------------------------------------------------------
 .macro DUMMY_RD
     mov     r3, r0
     shll8   r0
@@ -84,7 +62,6 @@
 98:
 .endm
 
-! abs,X / abs,Y reads: r3 = 1 when the index crosses a page (the extra cycle is taken after the read, as in C)
 .macro INDEX_ABS reg
     FETCH16
     mov     r4, r3
@@ -97,7 +74,6 @@
     mov     r0, r3
 .endm
 
-! compare register with r1: C = reg >= r1, N/Z from reg - r1
 .macro COMPARE reg
     cmp/hs  r1, \reg
     movt    r0
@@ -109,7 +85,6 @@
     extu.b  r7, r7
 .endm
 
-! A = A + r1 + C, with C and V (the 2A03 has no decimal mode)
 .macro ADC_R1
     mov     r6, r0
     and     #1, r0
@@ -136,16 +111,11 @@
     mov     r8, r7
 .endm
 
-!=====================================================================================================================
-! Second set (from the Mega Man 3 profile)
-!=====================================================================================================================
-! r0 = zero page address
 .macro ZP_ADDR
     mov.b   @r11+, r0
     extu.b  r0, r0
 .endm
 
-! r1 = zero page value, r4 = its address
 .macro ZP_LOAD
     ZP_ADDR
     mov     r0, r4
@@ -153,11 +123,6 @@
     extu.b  r1, r1
 .endm
 
-!=====================================================================================================================
-! More addressing mode / operation combinations, placed before cpu_run_asm so that their branches back to
-! dispatch and the access helpers stay in the 12 bit range. These (the C core used to run these: each fallback costs a register
-! hand-off both ways). Read macros leave the value in r0, zero extended; the cycles before the read are taken from r12
-!=====================================================================================================================
 .macro RD_ABS
     FETCH16
     add     #-3, r12
@@ -165,7 +130,6 @@
     nop
 .endm
 
-! abs,X / abs,Y: the extra cycle and dummy read when the index crosses a page
 .macro RD_ABSI reg
     INDEX_ABS \reg
     add     #-3, r12
@@ -178,7 +142,6 @@
     nop
 .endm
 
-! (zp),Y
 .macro RD_INDY
     mov.b   @r11+, r0
     extu.b  r0, r0
@@ -208,7 +171,6 @@
     nop
 .endm
 
-! zp,X / zp,Y (zero page wraps)
 .macro RD_ZPI reg
     mov.b   @r11+, r0
     add     \reg, r0
@@ -221,20 +183,24 @@
     or      r0, r8
     mov     r8, r7
 .endm
+
 .macro OP_AND
     and     r0, r8
     mov     r8, r7
 .endm
+
 .macro OP_EOR
     xor     r0, r8
     mov     r8, r7
 .endm
+
 .macro OP_ADC
     mov     r0, r1
     mov.l   r3, @-r15
     ADC_R1
     mov.l   @r15+, r3
 .endm
+
 .macro OP_SBC
     not     r0, r1
     extu.b  r1, r1
@@ -242,12 +208,354 @@
     ADC_R1
     mov.l   @r15+, r3
 .endm
+
 .macro OP_CMP reg
     mov     r0, r1
     mov.l   r3, @-r15
     COMPARE \reg
     mov.l   @r15+, r3
 .endm
+
+.macro RMW_INCDEC delta
+    bsr     rd_abs
+    mov.l   r4, @(32, r15)
+    mov.l   @(32, r15), r4
+    add     #-1, r12
+    mov.w   99f, r1
+    cmp/hs  r1, r4
+    bf      1f
+    mov.l   r0, @(36, r15)
+    bsr     wr_abs
+    mov     r0, r1
+    ! an NMI raised by the first write is polled before the last one, so it isn't delayed (see write_byte $2000)
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_NMI, r1), r0
+    cmp/eq  #2, r0
+    bf      2f
+    mov     #1, r0
+    mov.b   r0, @(REG_NMI, r1)
+2:  mov.l   @(32, r15), r4
+    mov.l   @(36, r15), r0
+1:  add     #-1, r12
+    add     #\delta, r0
+    extu.b  r0, r1
+    bsr     wr_abs
+    mov     r1, r7
+    NEXT    1
+    .align 1
+99: .word 0x2000
+.endm
+
+.macro IO_ENTER
+    mov.l   r5, @(8, r15)
+    mov.l   r6, @(12, r15)
+    mov.l   r7, @(16, r15)
+    sts     pr, r0
+    mov.l   r0, @(20, r15)
+    mov.l   r3, @(24, r15)
+    ! cpu_cycle_now = cpu_cycle_total + (budget - r12)
+    mov.l   @r15, r0
+    sub     r12, r0
+    mov.l   .Lcpu_cycle_total, r2
+    mov.l   @r2, r2
+    add     r2, r0
+    mov.l   .Lcpu_cycle_now, r2
+    mov.l   r0, @r2
+.endm
+
+.macro IO_LEAVE
+    mov.l   @(8, r15), r5
+    mov.l   @(12, r15), r6
+    mov.l   @(16, r15), r7
+    mov.l   @(20, r15), r0
+    lds     r0, pr
+    mov.l   @(24, r15), r3
+    ! an NMI or IRQ raised by the access, or a device event moved earlier (cpu_batch_cut), ends the batch after
+    ! this instruction
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_NMI, r1), r0
+    mov     r0, r2
+    mov.b   @(REG_IRQ, r1), r0
+    or      r0, r2
+    mov.l   .Lcpu_batch_cut, r0
+    mov.b   @r0, r0
+    or      r2, r0
+    tst     r0, r0
+    bt      99f
+    mov.l   @r15, r0
+    sub     r12, r0
+    mov.l   r0, @r15
+    mov     #0, r12
+99:
+.endm
+
+.macro STACK_SETUP
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_SP, r1), r0
+    extu.b  r0, r2
+    mov     #1, r0
+    shll8   r0
+    add     r2, r0
+.endm
+
+.macro DISPATCH_INLINE
+    cmp/hs  r5, r11
+    bt      branch_exit
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      branch_exit_unfetch
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.endm
+
+.macro TAKEN
+    mov     r11, r2
+    add     r1, r11
+    mov     #-4, r3
+    xor     r11, r2
+    cmp/eq  r1, r3
+    swap.b  r2, r0
+    bt      branch_wait
+    tst     #0xff, r0
+    bf      branch_page
+    cmp/hs  r5, r11
+    bt      branch_region_out
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.endm
+
+.macro ZP_STORE_NZ
+    mov     r4, r0
+    mov.b   r1, @(r0, r14)
+    mov     r1, r7
+.endm
+
+.macro SET_C_R2
+    mov     #-2, r3
+    and     r3, r6
+    or      r2, r6
+.endm
+
+.macro COLD_NEXT n
+    bra     cold_next
+    add     #-\n, r12
+.endm
+
+.macro COLD_DUMMY_RD
+    mov     r3, r0
+    shll8   r0
+    mov     r4, r1
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      98f
+    bsr     cold_dummy_io
+    nop
+98:
+.endm
+
+.macro ADDR_IZX
+    mov.b   @r11+, r0
+    add     r9, r0
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r4
+    add     #1, r0
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+.endm
+
+.macro RD_IZX
+    ADDR_IZX
+    add     #-5, r12
+    bsr     cold_rd_abs
+    nop
+.endm
+
+.macro ZPX_LOAD
+    mov.b   @r11+, r0
+    add     r9, r0
+    extu.b  r0, r0
+    mov     r0, r4
+    mov.b   @(r0, r14), r1
+    extu.b  r1, r1
+.endm
+
+.macro SH_ASL
+    mov     r0, r1
+    shll    r1
+    mov     r1, r2
+    shlr8   r2
+    extu.b  r1, r1
+    SET_C_R2
+.endm
+
+.macro SH_LSR
+    mov     #1, r2
+    and     r0, r2
+    mov     r0, r1
+    shlr    r1
+    SET_C_R2
+.endm
+
+.macro SH_ROL
+    mov     r0, r1
+    shll    r1
+    mov     r6, r0
+    and     #1, r0
+    or      r0, r1
+    mov     r1, r2
+    shlr8   r2
+    extu.b  r1, r1
+    SET_C_R2
+.endm
+
+.macro SH_ROR
+    mov     r0, r1
+    mov     #1, r2
+    and     r1, r2
+    mov     r6, r0
+    and     #1, r0
+    shll8   r0
+    or      r0, r1
+    shlr    r1
+    SET_C_R2
+.endm
+
+.macro COLD_RMW op
+    bsr     cold_rd_abs
+    mov.l   r4, @(32, r15)
+    mov.l   @(32, r15), r4
+    add     #-1, r12
+    mov.w   99f, r1
+    cmp/hs  r1, r4
+    bf      1f
+    mov.l   r0, @(36, r15)
+    bsr     cold_wr_abs
+    mov     r0, r1
+    ! an NMI raised by the first write is polled before the last one, so it isn't delayed (see write_byte $2000)
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_NMI, r1), r0
+    cmp/eq  #2, r0
+    bf      2f
+    mov     #1, r0
+    mov.b   r0, @(REG_NMI, r1)
+2:  mov.l   @(32, r15), r4
+    mov.l   @(36, r15), r0
+1:  add     #-1, r12
+    \op
+    bsr     cold_wr_abs
+    mov     r1, r7
+    COLD_NEXT 1
+    .align 1
+99: .word 0x2000
+.endm
+
+.macro ZPX_RMW op
+    ZPX_LOAD
+    mov     r1, r0
+    \op
+    ZP_STORE_NZ
+    COLD_NEXT 6
+.endm
+
+.macro P_FROM_R0
+    extu.b  r0, r6
+    and     #0x80, r0
+    mov     r0, r7
+    mov     r6, r0
+    tst     #2, r0
+    bt      91f
+    bra     92f
+    shll    r7
+91: add     #1, r7
+92:
+.endm
+
+.macro IRQ_POLL_BEFORE
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_IRQ, r1), r0
+    extu.b  r0, r3
+    tst     r0, r0
+    bt      93f
+    mov     r6, r0
+    tst     #4, r0
+    movt    r0
+    add     #1, r0
+    mov     r1, r2
+    add     #REG_IRQ_POLL, r2
+    mov.b   r0, @r2
+93:
+.endm
+
+    .section .text.hot.1_core, "ax"
+
+! cpu_registers field offsets (6502_registers.h)
+.equ REG_PC,  4
+.equ REG_SP,  6
+.equ REG_S,   7
+.equ REG_A,   8
+.equ REG_X,   9
+.equ REG_Y,   10
+.equ REG_NMI, 11
+.equ REG_IRQ, 12
+.equ REG_DMA, 18
+.equ REG_READ_SKIP, 28
+.equ REG_IO_PC, 30
+
+.equ FRAME_SIZE, 48
+
+! fetch a 16 bit operand into r4
+
+! finish an instruction of n cycles
+
+!---------------------------------------------------------------------------------------------------------------------
+! Dummy reads of indexed accesses: the address with the index added to the low byte only, r4 - (r3 << 8) (r4 the
+! effective address, r3 1 when the index crossed a page). Only register reads ($2000-$401F) have side effects, so
+! only those are made, through io_read; over open bus ($4020-$7FFF) the dummy read leaves the operand's high byte
+! on the data bus (see dummy_io). DUMMY_RD keeps r3 and r4.
+!---------------------------------------------------------------------------------------------------------------------
+
+! abs,X / abs,Y reads: r3 = 1 when the index crosses a page (the extra cycle is taken after the read, as in C)
+
+! compare register with r1: C = reg >= r1, N/Z from reg - r1
+
+! A = A + r1 + C, with C and V (the 2A03 has no decimal mode)
+
+!=====================================================================================================================
+! Second set (from the Mega Man 3 profile)
+!=====================================================================================================================
+! r0 = zero page address
+
+! r1 = zero page value, r4 = its address
+
+!=====================================================================================================================
+! More addressing mode / operation combinations, placed before cpu_run_asm so that their branches back to
+! dispatch and the access helpers stay in the 12 bit range. These (the C core used to run these: each fallback costs a register
+! hand-off both ways). Read macros leave the value in r0, zero extended; the cycles before the read are taken from r12
+!=====================================================================================================================
+
+! abs,X / abs,Y: the extra cycle and dummy read when the index crosses a page
+
+! (zp),Y
+
+! zp,X / zp,Y (zero page wraps)
+
 
 op_0D:  ! ORA abs
     RD_ABS
@@ -462,35 +770,6 @@ op_F8:  ! SED
 
 ! INC / DEC memory once r4 holds the address and the cycles up to the read are taken: read, write the old value
 ! back (skipped for RAM, where it can't be seen), write the result (as op_FE)
-.macro RMW_INCDEC delta
-    bsr     rd_abs
-    mov.l   r4, @(32, r15)
-    mov.l   @(32, r15), r4
-    add     #-1, r12
-    mov.w   99f, r1
-    cmp/hs  r1, r4
-    bf      1f
-    mov.l   r0, @(36, r15)
-    bsr     wr_abs
-    mov     r0, r1
-    ! an NMI raised by the first write is polled before the last one, so it isn't delayed (see write_byte $2000)
-    mov.l   @(4, r15), r1
-    mov.b   @(REG_NMI, r1), r0
-    cmp/eq  #2, r0
-    bf      2f
-    mov     #1, r0
-    mov.b   r0, @(REG_NMI, r1)
-2:  mov.l   @(32, r15), r4
-    mov.l   @(36, r15), r0
-1:  add     #-1, r12
-    add     #\delta, r0
-    extu.b  r0, r1
-    bsr     wr_abs
-    mov     r1, r7
-    NEXT    1
-    .align 1
-99: .word 0x2000
-.endm
 
 op_EE:  ! INC abs
     FETCH16
@@ -536,6 +815,537 @@ op_91:  ! STA (zp),Y: always a dummy read with only the low byte indexed, then t
 !=====================================================================================================================
 ! uint32 cpu_run_asm(uint32 budget)
 !=====================================================================================================================
+_cpu_asm_op_fallback:
+op_fallback:
+    bra     exit_asm
+    add     #-1, r11
+
+!=====================================================================================================================
+! Loads / stores
+!=====================================================================================================================
+op_A9:  ! LDA #
+    mov.b   @r11+, r8
+    add     #-2, r12
+    extu.b  r8, r8
+    cmp/hs  r5, r11
+    mov     r8, r7
+    bt      .Lop_A9_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A9_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A9_x_out:
+    bra     exit_asm
+    nop
+.Lop_A9_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_A2:  ! LDX #
+    mov.b   @r11+, r9
+    add     #-2, r12
+    extu.b  r9, r9
+    cmp/hs  r5, r11
+    mov     r9, r7
+    bt      .Lop_A2_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A2_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A2_x_out:
+    bra     exit_asm
+    nop
+.Lop_A2_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_A0:  ! LDY #
+    mov.b   @r11+, r10
+    add     #-2, r12
+    extu.b  r10, r10
+    cmp/hs  r5, r11
+    mov     r10, r7
+    bt      .Lop_A0_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A0_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A0_x_out:
+    bra     exit_asm
+    nop
+.Lop_A0_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_A5:  ! LDA zp
+    mov.b   @r11+, r0
+    add     #-3, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   @(r0, r14), r8
+    extu.b  r8, r8
+    mov     r8, r7
+    bt      .Lop_A5_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A5_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A5_x_out:
+    bra     exit_asm
+    nop
+.Lop_A5_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_A6:  ! LDX zp
+    mov.b   @r11+, r0
+    add     #-3, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   @(r0, r14), r9
+    extu.b  r9, r9
+    mov     r9, r7
+    bt      .Lop_A6_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A6_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A6_x_out:
+    bra     exit_asm
+    nop
+.Lop_A6_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_A4:  ! LDY zp
+    mov.b   @r11+, r0
+    add     #-3, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   @(r0, r14), r10
+    extu.b  r10, r10
+    mov     r10, r7
+    bt      .Lop_A4_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A4_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A4_x_out:
+    bra     exit_asm
+    nop
+.Lop_A4_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_B5:  ! LDA zp,X
+    mov.b   @r11+, r0
+    add     #-4, r12
+    add     r9, r0
+    cmp/hs  r5, r11
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r8
+    extu.b  r8, r8
+    mov     r8, r7
+    bt      .Lop_B5_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_B5_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_B5_x_out:
+    bra     exit_asm
+    nop
+.Lop_B5_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_85:  ! STA zp
+    mov.b   @r11+, r0
+    add     #-3, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   r8, @(r0, r14)
+    bt      .Lop_85_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_85_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_85_x_out:
+    bra     exit_asm
+    nop
+.Lop_85_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_95:  ! STA zp,X
+    mov.b   @r11+, r0
+    add     r9, r0
+    extu.b  r0, r0
+    mov.b   r8, @(r0, r14)
+    NEXT    4
+op_86:  ! STX zp
+    mov.b   @r11+, r0
+    add     #-3, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   r9, @(r0, r14)
+    bt      .Lop_86_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_86_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_86_x_out:
+    bra     exit_asm
+    nop
+.Lop_86_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_AD:  ! LDA abs
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    bsr     rd_abs
+    nop
+    mov     r0, r8
+    mov     r0, r7
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_AD_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_AD_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_AD_x_out:
+    bra     exit_asm
+    nop
+.Lop_AD_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_AC:  ! LDY abs
+    FETCH16
+    add     #-3, r12
+    bsr     rd_abs
+    nop
+    mov     r0, r10
+    mov     r0, r7
+    NEXT    1
+
+
+op_BD:  ! LDA abs,X
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    mov     r4, r3
+    add     r9, r4
+    extu.w  r4, r4
+    xor     r4, r3
+    shlr8   r3
+    mov     r3, r0
+    and     #1, r0
+    mov     r0, r3
+    tst     r3, r3
+    bt      .Lop_BD_n97_1    ! b0
+    mov     r3, r0
+    shll8   r0
+    mov     r4, r1
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      .Lop_BD_n98_1    ! b1
+    bsr     dummy_io
+    nop
+.Lop_BD_n98_1:
+.Lop_BD_n97_1:
+    sub     r3, r12
+    bsr     rd_abs
+    nop
+    mov     r0, r8
+    mov     r0, r7
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_BD_x_out    ! b2
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_BD_u_out    ! b3
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_BD_x_out:
+    bra     exit_asm
+    nop
+.Lop_BD_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_B9:  ! LDA abs,Y
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    mov     r4, r3
+    add     r10, r4
+    extu.w  r4, r4
+    xor     r4, r3
+    shlr8   r3
+    mov     r3, r0
+    and     #1, r0
+    mov     r0, r3
+    tst     r3, r3
+    bt      .Lop_B9_n97_1    ! b0
+    mov     r3, r0
+    shll8   r0
+    mov     r4, r1
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      .Lop_B9_n98_1    ! b1
+    bsr     dummy_io
+    nop
+.Lop_B9_n98_1:
+.Lop_B9_n97_1:
+    sub     r3, r12
+    bsr     rd_abs
+    nop
+    mov     r0, r8
+    mov     r0, r7
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_B9_x_out    ! b2
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_B9_u_out    ! b3
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_B9_x_out:
+    bra     exit_asm
+    nop
+.Lop_B9_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_B1:  ! LDA (zp),Y
+    mov.b   @r11+, r0
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r4
+    add     #1, r0
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    mov     r4, r3
+    add     r10, r4
+    extu.w  r4, r4
+    xor     r4, r3
+    shlr8   r3
+    mov     r3, r0
+    and     #1, r0
+    add     #-4, r12
+    mov     r0, r3
+    tst     r3, r3
+    bt      .Lop_B1_n97_1    ! b0
+    mov     r3, r0
+    shll8   r0
+    mov     r4, r1
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      .Lop_B1_n98_1    ! b1
+    bsr     dummy_io
+    nop
+.Lop_B1_n98_1:
+.Lop_B1_n97_1:
+    sub     r3, r12
+    bsr     rd_abs
+    nop
+    mov     r0, r8
+    mov     r0, r7
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_B1_x_out    ! b2
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_B1_u_out    ! b3
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_B1_x_out:
+    bra     exit_asm
+    nop
+.Lop_B1_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_8D:  ! STA abs
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    bsr     wr_abs
+    mov     r8, r1
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_8D_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_8D_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_8D_x_out:
+    bra     exit_asm
+    nop
+.Lop_8D_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_9D:  ! STA abs,X (always reads the address with only the low byte indexed first)
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    mov     r4, r3
+    add     r9, r4
+    extu.w  r4, r4
+    xor     r4, r3
+    shlr8   r3
+    mov     r4, r1
+    mov     r3, r0
+    and     #1, r0
+    mov     r0, r3
+    mov     r3, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      .Lop_9D_n98_1    ! b0
+    bsr     dummy_io
+    nop
+.Lop_9D_n98_1:
+    add     #-1, r12
+    bsr     wr_abs
+    mov     r8, r1
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_9D_x_out    ! b1
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_9D_u_out    ! b2
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_9D_x_out:
+    bra     exit_asm
+    nop
+.Lop_9D_u_out:
+    bra     exit_asm_unfetch
+    nop
+op_99:  ! STA abs,Y (always reads the address with only the low byte indexed first)
+    mov.b   @r11+, r4
+    add     #-3, r12
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
+    mov     r4, r3
+    add     r10, r4
+    extu.w  r4, r4
+    xor     r4, r3
+    shlr8   r3
+    mov     r4, r1
+    mov     r3, r0
+    and     #1, r0
+    mov     r0, r3
+    mov     r3, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x20, r0
+    shll8   r0
+    sub     r0, r1
+    mov     #0x60, r0
+    shll8   r0
+    cmp/hs  r0, r1
+    bt      .Lop_99_n98_1    ! b0
+    bsr     dummy_io
+    nop
+.Lop_99_n98_1:
+    add     #-1, r12
+    bsr     wr_abs
+    mov     r8, r1
+    add     #-1, r12
+    cmp/hs  r5, r11
+    bt      .Lop_99_x_out    ! b1
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_99_u_out    ! b2
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_99_x_out:
+    bra     exit_asm
+    nop
+.Lop_99_u_out:
+    bra     exit_asm_unfetch
+    nop
     .global _cpu_run_asm
     .align 5
 _cpu_run_asm:
@@ -770,48 +1580,7 @@ wr_abs:
 ! (r12 still holds the cycles left at the start of the instruction), the same as IO_READ / IO_WRITE in cpu.c.
 ! If the access raised an interrupt the budget is cut so the batch ends after this instruction.
 !---------------------------------------------------------------------------------------------------------------------
-.macro IO_ENTER
-    mov.l   r5, @(8, r15)
-    mov.l   r6, @(12, r15)
-    mov.l   r7, @(16, r15)
-    sts     pr, r0
-    mov.l   r0, @(20, r15)
-    mov.l   r3, @(24, r15)
-    ! cpu_cycle_now = cpu_cycle_total + (budget - r12)
-    mov.l   @r15, r0
-    sub     r12, r0
-    mov.l   .Lcpu_cycle_total, r2
-    mov.l   @r2, r2
-    add     r2, r0
-    mov.l   .Lcpu_cycle_now, r2
-    mov.l   r0, @r2
-.endm
 
-.macro IO_LEAVE
-    mov.l   @(8, r15), r5
-    mov.l   @(12, r15), r6
-    mov.l   @(16, r15), r7
-    mov.l   @(20, r15), r0
-    lds     r0, pr
-    mov.l   @(24, r15), r3
-    ! an NMI or IRQ raised by the access, or a device event moved earlier (cpu_batch_cut), ends the batch after
-    ! this instruction
-    mov.l   @(4, r15), r1
-    mov.b   @(REG_NMI, r1), r0
-    mov     r0, r2
-    mov.b   @(REG_IRQ, r1), r0
-    or      r0, r2
-    mov.l   .Lcpu_batch_cut, r0
-    mov.b   @r0, r0
-    or      r2, r0
-    tst     r0, r0
-    bt      99f
-    mov.l   @r15, r0
-    sub     r12, r0
-    mov.l   r0, @r15
-    mov     #0, r12
-99:
-.endm
 
 io_read:
     IO_ENTER
@@ -912,223 +1681,210 @@ dummy_open:
 ! Opcodes the core doesn't implement: back up to the opcode and let the C core run it
 !---------------------------------------------------------------------------------------------------------------------
     .global _cpu_asm_op_fallback
-_cpu_asm_op_fallback:
-op_fallback:
-    bra     exit_asm
-    add     #-1, r11
 
-!=====================================================================================================================
-! Loads / stores
-!=====================================================================================================================
-op_A9:  ! LDA #
-    mov.b   @r11+, r8
-    extu.b  r8, r8
-    mov     r8, r7
-    NEXT    2
-op_A2:  ! LDX #
-    mov.b   @r11+, r9
-    extu.b  r9, r9
-    mov     r9, r7
-    NEXT    2
-op_A0:  ! LDY #
-    mov.b   @r11+, r10
-    extu.b  r10, r10
-    mov     r10, r7
-    NEXT    2
-op_A5:  ! LDA zp
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r8
-    extu.b  r8, r8
-    mov     r8, r7
-    NEXT    3
-op_A6:  ! LDX zp
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r9
-    extu.b  r9, r9
-    mov     r9, r7
-    NEXT    3
-op_A4:  ! LDY zp
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r10
-    extu.b  r10, r10
-    mov     r10, r7
-    NEXT    3
-op_B5:  ! LDA zp,X
-    mov.b   @r11+, r0
-    add     r9, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r8
-    extu.b  r8, r8
-    mov     r8, r7
-    NEXT    4
-op_85:  ! STA zp
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   r8, @(r0, r14)
-    NEXT    3
-op_95:  ! STA zp,X
-    mov.b   @r11+, r0
-    add     r9, r0
-    extu.b  r0, r0
-    mov.b   r8, @(r0, r14)
-    NEXT    4
-op_86:  ! STX zp
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   r9, @(r0, r14)
-    NEXT    3
-op_AD:  ! LDA abs
-    FETCH16
-    add     #-3, r12
-    bsr     rd_abs
-    nop
-    mov     r0, r8
-    mov     r0, r7
-    NEXT    1
-op_AC:  ! LDY abs
-    FETCH16
-    add     #-3, r12
-    bsr     rd_abs
-    nop
-    mov     r0, r10
-    mov     r0, r7
-    NEXT    1
-
-
-op_BD:  ! LDA abs,X
-    INDEX_ABS r9
-    add     #-3, r12
-    tst     r3, r3
-    bt      97f
-    DUMMY_RD
-97:
-    sub     r3, r12
-    bsr     rd_abs
-    nop
-    mov     r0, r8
-    mov     r0, r7
-    NEXT    1
-op_B9:  ! LDA abs,Y
-    INDEX_ABS r10
-    add     #-3, r12
-    tst     r3, r3
-    bt      97f
-    DUMMY_RD
-97:
-    sub     r3, r12
-    bsr     rd_abs
-    nop
-    mov     r0, r8
-    mov     r0, r7
-    NEXT    1
-op_B1:  ! LDA (zp),Y
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r4
-    add     #1, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r0
-    extu.b  r4, r4
-    extu.b  r0, r0
-    shll8   r0
-    or      r0, r4
-    mov     r4, r3
-    add     r10, r4
-    extu.w  r4, r4
-    xor     r4, r3
-    shlr8   r3
-    mov     r3, r0
-    and     #1, r0
-    mov     r0, r3
-    add     #-4, r12
-    tst     r3, r3
-    bt      97f
-    DUMMY_RD
-97:
-    sub     r3, r12
-    bsr     rd_abs
-    nop
-    mov     r0, r8
-    mov     r0, r7
-    NEXT    1
-op_8D:  ! STA abs
-    FETCH16
-    add     #-3, r12
-    bsr     wr_abs
-    mov     r8, r1
-    NEXT    1
-op_9D:  ! STA abs,X (always reads the address with only the low byte indexed first)
-    INDEX_ABS r9
-    add     #-3, r12
-    DUMMY_RD
-    add     #-1, r12
-    bsr     wr_abs
-    mov     r8, r1
-    NEXT    1
-op_99:  ! STA abs,Y (always reads the address with only the low byte indexed first)
-    INDEX_ABS r10
-    add     #-3, r12
-    DUMMY_RD
-    add     #-1, r12
-    bsr     wr_abs
-    mov     r8, r1
-    NEXT    1
 
 !=====================================================================================================================
 ! Register / flag operations
 !=====================================================================================================================
 op_C8:  ! INY
     add     #1, r10
+    cmp/hs  r5, r11
     extu.b  r10, r10
+    add     #-2, r12
     mov     r10, r7
-    NEXT    2
+    bt      .Lop_C8_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_C8_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_C8_x_out:
+    bra     exit_asm
+    nop
+.Lop_C8_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_88:  ! DEY
     add     #-1, r10
+    cmp/hs  r5, r11
     extu.b  r10, r10
+    add     #-2, r12
     mov     r10, r7
-    NEXT    2
+    bt      .Lop_88_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_88_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_88_x_out:
+    bra     exit_asm
+    nop
+.Lop_88_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_E8:  ! INX
     add     #1, r9
+    cmp/hs  r5, r11
     extu.b  r9, r9
+    add     #-2, r12
     mov     r9, r7
-    NEXT    2
+    bt      .Lop_E8_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_E8_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_E8_x_out:
+    bra     exit_asm
+    nop
+.Lop_E8_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_CA:  ! DEX
     add     #-1, r9
+    cmp/hs  r5, r11
     extu.b  r9, r9
+    add     #-2, r12
     mov     r9, r7
-    NEXT    2
+    bt      .Lop_CA_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_CA_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_CA_x_out:
+    bra     exit_asm
+    nop
+.Lop_CA_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_A8:  ! TAY
     mov     r8, r10
     mov     r8, r7
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_A8_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_A8_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_A8_x_out:
+    bra     exit_asm
+    nop
+.Lop_A8_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_AA:  ! TAX
     mov     r8, r9
     mov     r8, r7
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_AA_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_AA_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_AA_x_out:
+    bra     exit_asm
+    nop
+.Lop_AA_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_18:  ! CLC
     mov     #-2, r0
     and     r0, r6
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_18_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_18_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_18_x_out:
+    bra     exit_asm
+    nop
+.Lop_18_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_38:  ! SEC
     mov     r6, r0
     or      #1, r0
+    cmp/hs  r5, r11
+    add     #-2, r12
     mov     r0, r6
-    NEXT    2
+    bt      .Lop_38_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_38_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_38_x_out:
+    bra     exit_asm
+    nop
+.Lop_38_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_EA:  ! NOP
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_EA_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_EA_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_EA_x_out:
+    bra     exit_asm
+    nop
+.Lop_EA_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 !=====================================================================================================================
 ! ALU
 !=====================================================================================================================
 op_29:  ! AND #
     mov.b   @r11+, r0
+    add     #-2, r12
     extu.b  r0, r0
+    cmp/hs  r5, r11
     and     r0, r8
     mov     r8, r7
-    NEXT    2
+    bt      .Lop_29_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_29_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_29_x_out:
+    bra     exit_asm
+    nop
+.Lop_29_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_09:  ! ORA #
     mov.b   @r11+, r0
     extu.b  r0, r0
@@ -1137,53 +1893,179 @@ op_09:  ! ORA #
     NEXT    2
 op_05:  ! ORA zp
     mov.b   @r11+, r0
+    add     #-3, r12
     extu.b  r0, r0
+    cmp/hs  r5, r11
     mov.b   @(r0, r14), r0
     extu.b  r0, r0
     or      r0, r8
     mov     r8, r7
-    NEXT    3
+    bt      .Lop_05_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_05_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_05_x_out:
+    bra     exit_asm
+    nop
+.Lop_05_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_4A:  ! LSR A
     mov     r8, r0
-    and     #1, r0
     mov     #-2, r1
-    and     r1, r6
-    or      r0, r6
     shlr    r8
+    and     #1, r0
+    and     r1, r6
+    cmp/hs  r5, r11
+    add     #-2, r12
     mov     r8, r7
-    NEXT    2
+    or      r0, r6
+    bt      .Lop_4A_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_4A_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_4A_x_out:
+    bra     exit_asm
+    nop
+.Lop_4A_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_0A:  ! ASL A
     mov     r8, r0
     shll16  r0
     shll8   r0
     shll    r0
     movt    r0
-    mov     #-2, r1
-    and     r1, r6
-    or      r0, r6
     shll    r8
+    mov     #-2, r1
+    cmp/hs  r5, r11
+    and     r1, r6
     extu.b  r8, r8
+    or      r0, r6
     mov     r8, r7
-    NEXT    2
+    add     #-2, r12
+    bt      .Lop_0A_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_0A_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_0A_x_out:
+    bra     exit_asm
+    nop
+.Lop_0A_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 
 op_C9:  ! CMP #
     mov.b   @r11+, r1
+    mov     #-2, r2
+    mov     r8, r7
+    and     r2, r6
     extu.b  r1, r1
-    COMPARE r8
-    NEXT    2
+    cmp/hs  r1, r8
+    movt    r0
+    cmp/hs  r5, r11
+    sub     r1, r7
+    add     #-2, r12
+    extu.b  r7, r7
+    or      r0, r6
+    bt      .Lop_C9_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_C9_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_C9_x_out:
+    bra     exit_asm
+    nop
+.Lop_C9_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_E0:  ! CPX #
     mov.b   @r11+, r1
+    mov     #-2, r2
+    mov     r9, r7
+    and     r2, r6
     extu.b  r1, r1
-    COMPARE r9
-    NEXT    2
+    cmp/hs  r1, r9
+    movt    r0
+    cmp/hs  r5, r11
+    sub     r1, r7
+    add     #-2, r12
+    extu.b  r7, r7
+    or      r0, r6
+    bt      .Lop_E0_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_E0_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_E0_x_out:
+    bra     exit_asm
+    nop
+.Lop_E0_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 
 op_69:  ! ADC #
+    add     #-2, r12
     mov.b   @r11+, r1
+    mov     r6, r0
+    and     #1, r0
+    mov     r8, r2
     extu.b  r1, r1
-    ADC_R1
-    NEXT    2
+    add     r8, r0
+    mov     r1, r3
+    add     r1, r0
+    xor     r0, r2
+    xor     r0, r3
+    and     r3, r2
+    mov     r0, r3
+    mov     r6, r0
+    and     #0xbe, r0
+    extu.b  r3, r8
+    mov     r0, r6
+    mov     r3, r0
+    shlr8   r0
+    mov     r8, r7
+    and     #1, r0
+    or      r0, r6
+    mov     r2, r0
+    shlr    r0
+    and     #0x40, r0
+    cmp/hs  r5, r11
+    or      r0, r6
+    bt      .Lop_69_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_69_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_69_x_out:
+    bra     exit_asm
+    nop
+.Lop_69_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_79:  ! ADC abs,Y
     INDEX_ABS r10
     add     #-3, r12
@@ -1204,123 +2086,183 @@ op_79:  ! ADC abs,Y
 ! Stack
 !=====================================================================================================================
 ! r1 = cpu_registers, r2 = SP, r0 = 0x100 + SP
-.macro STACK_SETUP
+
+op_48:  ! PHA
     mov.l   @(4, r15), r1
+    cmp/hs  r5, r11
+    add     #-3, r12
     mov.b   @(REG_SP, r1), r0
     extu.b  r0, r2
     mov     #1, r0
     shll8   r0
     add     r2, r0
-.endm
-
-op_48:  ! PHA
-    STACK_SETUP
     mov.b   r8, @(r0, r14)
     add     #-1, r2
     mov     r2, r0
     mov.b   r0, @(REG_SP, r1)
-    NEXT    3
+    bt      .Lop_48_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_48_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_48_x_out:
+    bra     exit_asm
+    nop
+.Lop_48_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_68:  ! PLA
-    STACK_SETUP
-    add     #1, r0
-    add     #1, r2
-    extu.b  r2, r2
+    mov.l   @(4, r15), r7
+    cmp/hs  r5, r11
+    add     #-4, r12
+    mov.b   @(REG_SP, r7), r0
+    extu.b  r0, r4
     mov     #1, r0
+    add     #1, r4
+    extu.b  r4, r4
     shll8   r0
-    add     r2, r0
+    add     r4, r0
     mov.b   @(r0, r14), r8
+    mov     r4, r0
+    mov.b   r0, @(REG_SP, r7)
     extu.b  r8, r8
     mov     r8, r7
-    mov     r2, r0
-    mov.b   r0, @(REG_SP, r1)
-    NEXT    4
+    bt      .Lop_68_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_68_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_68_x_out:
+    bra     exit_asm
+    nop
+.Lop_68_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 op_20:  ! JSR abs, pushes the address of the instruction's last byte. The target's high byte is read after the
         ! push, so a JSR whose push overwrites its own operand jumps through the new byte (as hardware does)
-    mov.b   @r11+, r0
-    extu.b  r0, r0
-    mov.l   r0, @(32, r15)
-    STACK_SETUP
+    mov.l   @(4, r15), r1
+    mov.b   @r11+, r4
+    mov.b   @(REG_SP, r1), r0
+    extu.b  r4, r4
+    extu.b  r0, r2
     mov     r11, r3
     sub     r14, r3
-    ! high byte at 0x100 + SP
-    mov     r3, r0
-    shlr8   r0
-    mov     r0, r4
+    mov.l   r4, @(32, r15)
     mov     #1, r0
+    mov     r3, r4
     shll8   r0
     add     r2, r0
+    shlr8   r4
     mov.b   r4, @(r0, r14)
-    ! low byte at 0x100 + (SP - 1)
     add     #-1, r2
-    extu.b  r2, r2
     mov     #1, r0
+    extu.b  r2, r2
     shll8   r0
     add     r2, r0
-    mov.b   r3, @(r0, r14)
     add     #-1, r2
+    mov.b   r3, @(r0, r14)
     mov     r2, r0
     mov.b   r0, @(REG_SP, r1)
-    ! now the high byte of the target
     mov.b   @r11, r4
+    mov.l   @(32, r15), r0
     extu.b  r4, r4
     shll8   r4
-    mov.l   @(32, r15), r0
     or      r0, r4
     bsr     set_region
     nop
-    NEXT    6
+    add     #-6, r12
+    cmp/hs  r5, r11
+    bt      .Lop_20_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_20_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_20_x_out:
+    bra     exit_asm
+    nop
+.Lop_20_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 op_60:  ! RTS
-    STACK_SETUP
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_SP, r1), r0
+    extu.b  r0, r2
     add     #1, r2
-    extu.b  r2, r2
     mov     #1, r0
     shll8   r0
+    extu.b  r2, r2
     add     r2, r0
     mov.b   @(r0, r14), r4
-    extu.b  r4, r4
     add     #1, r2
-    extu.b  r2, r2
     mov     #1, r0
+    extu.b  r2, r2
     shll8   r0
     add     r2, r0
     mov.b   @(r0, r14), r0
+    extu.b  r4, r4
     extu.b  r0, r0
     shll8   r0
     or      r0, r4
-    add     #1, r4
-    extu.w  r4, r4
     mov     r2, r0
+    add     #1, r4
     mov.b   r0, @(REG_SP, r1)
+    extu.w  r4, r4
     bsr     set_region
     nop
-    NEXT    6
+    add     #-6, r12
+    cmp/hs  r5, r11
+    bt      .Lop_60_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_60_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_60_x_out:
+    bra     exit_asm
+    nop
+.Lop_60_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 !=====================================================================================================================
 ! Jumps and branches
 !=====================================================================================================================
 op_4C:  ! JMP abs
-    FETCH16
-    ! a jump to itself burns 3 cycles per pass until the batch ends, take all the passes at once (as the C core does)
+    mov.b   @r11+, r4
+    mov.b   @r11+, r0
+    extu.b  r4, r4
+    extu.b  r0, r0
+    shll8   r0
+    or      r0, r4
     mov     r11, r0
     sub     r14, r0
     add     #-3, r0
     extu.w  r0, r0
     cmp/eq  r0, r4
-    bf      1f
+    bf      .Lop_4C_n1_1    ! b0
     mov     #3, r0
     cmp/hi  r0, r12
-    bf      1f
-    ! not while an NMI is pending (one delayed by an instruction is taken right after this jump)
+    bf      .Lop_4C_n1_1    ! b1
     mov.l   @(4, r15), r1
     mov.b   @(REG_NMI, r1), r0
     tst     r0, r0
-    bf      1f
-    ! r12 = r12 - 3 * ceil(r12 / 3) + 3, so that NEXT 3 leaves exactly the remainder
+    bf      .Lop_4C_n1_1    ! b2
+    mov.w   .Lc_aaab, r2
     mov     r12, r1
     add     #2, r1
-    mov.w   .Lc_aaab, r2
     extu.w  r2, r2
     mul.l   r2, r1
     sts     macl, r1
@@ -1331,12 +2273,28 @@ op_4C:  ! JMP abs
     add     r2, r1
     sub     r1, r12
     add     #3, r12
-1:  bsr     set_region
+.Lop_4C_n1_1:
+    bsr     set_region
     nop
-    NEXT    3
-
+    add     #-3, r12
+    cmp/hs  r5, r11
+    bt      .Lop_4C_x_out    ! b3
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_4C_u_out    ! b4
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_4C_x_out:
+    bra     exit_asm
+    nop
+.Lop_4C_u_out:
+    bra     exit_asm_unfetch
+    nop
     .align 1
-.Lc_aaab:   .word 0xaaab
+.Lc_aaab:
+    .word 0xaaab
 
 !---------------------------------------------------------------------------------------------------------------------
 ! Branches. BNE, BEQ, BPL and BCC are mostly taken (56-99 % in the recordings: loop ends and wait loops, a quarter of
@@ -1348,65 +2306,79 @@ op_4C:  ! JMP abs
 
 ! the dispatch for a handler that has already taken its cycles from r12 (exits through the branch_exit stubs, which
 ! the 8 bit branches reach)
-.macro DISPATCH_INLINE
-    cmp/hs  r5, r11
-    bt      branch_exit
-    mov.b   @r11+, r0
-    cmp/pl  r12
-    bf      branch_exit_unfetch
-    shll2   r0
-    mov.l   @(r0, r13), r1
-    jmp     @r1
-    nop
-.endm
 
 ! a taken branch: r1 = signed offset, r11 points after the operand. 3 cycles, 4 when the target is on another page.
 ! A taken branch that stays on its page polls for interrupts before its second cycle, not its last: when it ends the
 ! batch, tell cpu_run_devices() (cpu_poll_early), in branch_region_out / branch_budget_out
-.macro TAKEN
-    mov     r11, r2
-    add     r1, r11
-    mov     #-4, r3
-    xor     r11, r2
-    cmp/eq  r1, r3
-    swap.b  r2, r0
-    bt      branch_wait
-    tst     #0xff, r0
-    bf      branch_page
+
+op_30:  ! BMI (taken when N set)
+    mov     r7, r0
+    shlr    r0
+    mov.b   @r11+, r1
+    tst     #0xc0, r0
+    bf      branch_taken    ! b0
+    add     #-2, r12
     cmp/hs  r5, r11
-    bt      branch_region_out
+    bt      .Lop_30_x_out    ! b1
     mov.b   @r11+, r0
-    add     #-3, r12
     cmp/pl  r12
-    bf      branch_budget_out
+    bf      .Lop_30_u_out    ! b2
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
     nop
-.endm
-
-op_30:  ! BMI (taken when N set)
-    mov.b   @r11+, r1
-    mov     r7, r0
-    shlr    r0
-    tst     #0xc0, r0
-    bf      branch_taken
-    add     #-2, r12
-    DISPATCH_INLINE
+.Lop_30_x_out:
+    bra     exit_asm
+    nop
+.Lop_30_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_B0:  ! BCS
     mov.b   @r11+, r1
     mov     r6, r0
     tst     #1, r0
-    bf      branch_taken
+    bf      branch_taken    ! b0
     add     #-2, r12
-    DISPATCH_INLINE
+    cmp/hs  r5, r11
+    bt      .Lop_B0_x_out    ! b1
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_B0_u_out    ! b2
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_B0_x_out:
+    bra     exit_asm
+    nop
+.Lop_B0_u_out:
+    bra     exit_asm_unfetch
+    nop
 
 op_90:  ! BCC
     mov     r6, r0
     tst     #1, r0
-    bf/s    branch_not_taken
+    bf/s    branch_not_taken    ! b0
     mov.b   @r11+, r1
-    TAKEN
+    mov     #-4, r3
+    mov     r11, r2
+    add     r1, r11
+    xor     r11, r2
+    cmp/eq  r1, r3
+    swap.b  r2, r0
+    bt      branch_wait    ! b1
+    tst     #0xff, r0
+    bf      branch_page    ! b2
+    cmp/hs  r5, r11
+    bt      branch_region_out    ! b3
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out    ! b4
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
 
 branch_exit:
     bra     exit_asm
@@ -1429,16 +2401,14 @@ branch_region_out:
     bt      branch_exit
     mov.l   .Lcpu_poll_early, r2
     mov     #1, r0
-    mov.b   r0, @r2
     bra     exit_asm
-    nop
+    mov.b   r0, @r2
 ! taken on its page, the next opcode fetched, the budget used up: leave with the PC back on the opcode
 branch_budget_out:
     mov.l   .Lcpu_poll_early, r2
     mov     #1, r0
-    mov.b   r0, @r2
     bra     exit_asm_unfetch
-    nop
+    mov.b   r0, @r2
 branch_not_taken:
     add     #-2, r12
     DISPATCH_INLINE
@@ -1457,22 +2427,76 @@ branch_taken:
 op_D0:  ! BNE (taken when Z clear: (r7 & 0xff) != 0, T = 0)
     mov     r7, r0
     tst     #0xff, r0
-    bt/s    branch_not_taken
+    bt/s    branch_not_taken    ! b0
     mov.b   @r11+, r1
-    TAKEN
+    mov     #-4, r3
+    mov     r11, r2
+    add     r1, r11
+    xor     r11, r2
+    cmp/eq  r1, r3
+    swap.b  r2, r0
+    bt      branch_wait    ! b1
+    tst     #0xff, r0
+    bf      branch_page    ! b2
+    cmp/hs  r5, r11
+    bt      branch_region_out    ! b3
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out    ! b4
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
 op_F0:  ! BEQ
     mov     r7, r0
     tst     #0xff, r0
-    bf/s    branch_not_taken
+    bf/s    branch_not_taken    ! b0
     mov.b   @r11+, r1
-    TAKEN
+    mov     #-4, r3
+    mov     r11, r2
+    add     r1, r11
+    xor     r11, r2
+    cmp/eq  r1, r3
+    swap.b  r2, r0
+    bt      branch_wait    ! b1
+    tst     #0xff, r0
+    bf      branch_page    ! b2
+    cmp/hs  r5, r11
+    bt      branch_region_out    ! b3
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out    ! b4
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
 op_10:  ! BPL (taken when N clear)
     mov     r7, r0
     shlr    r0
     tst     #0xc0, r0
-    bf/s    branch_not_taken
+    bf/s    branch_not_taken    ! b0
     mov.b   @r11+, r1
-    TAKEN
+    mov     #-4, r3
+    mov     r11, r2
+    add     r1, r11
+    xor     r11, r2
+    cmp/eq  r1, r3
+    swap.b  r2, r0
+    bt      branch_wait    ! b1
+    tst     #0xff, r0
+    bf      branch_page    ! b2
+    cmp/hs  r5, r11
+    bt      branch_region_out    ! b3
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_budget_out    ! b4
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
 
 !---------------------------------------------------------------------------------------------------------------------
 ! branch_wait: a taken branch back over a 2 byte instruction (r11 = the target, r12 before the branch's 3 cycles, r0
@@ -1579,31 +2603,41 @@ branch_wait_budget_out:
 .Lc_aaab_w: .word 0xaaab
 
 ! store r1 to zero page r4, N/Z from r1
-.macro ZP_STORE_NZ
-    mov     r4, r0
-    mov.b   r1, @(r0, r14)
-    mov     r1, r7
-.endm
 
 ! C (bit 0 of r6) = r2 (0 or 1)
-.macro SET_C_R2
-    mov     #-2, r3
-    and     r3, r6
-    or      r2, r6
-.endm
 
 op_26:  ! ROL zp
-    ZP_LOAD
-    shll    r1
-    mov     r6, r0
-    and     #1, r0
-    or      r0, r1
-    mov     r1, r2
-    shlr8   r2
-    extu.b  r1, r1
-    SET_C_R2
-    ZP_STORE_NZ
-    NEXT    5
+    mov.b   @r11+, r0
+    mov     #1, r4
+    and     r6, r4
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r7
+    mov     #-2, r3
+    and     r3, r6
+    extu.b  r7, r7
+    shll    r7
+    or      r4, r7
+    add     #-5, r12
+    cmp/hs  r5, r11
+    mov     r7, r4
+    extu.b  r7, r7
+    shlr8   r4
+    mov.b   r7, @(r0, r14)
+    or      r4, r6
+    bt      .Lop_26_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_26_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_26_x_out:
+    bra     exit_asm
+    nop
+.Lop_26_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_66:  ! ROR zp
     ZP_LOAD
     mov     r1, r2
@@ -1635,25 +2669,91 @@ op_46:  ! LSR zp
     ZP_STORE_NZ
     NEXT    5
 op_C6:  ! DEC zp
-    ZP_LOAD
-    add     #-1, r1
-    extu.b  r1, r1
-    ZP_STORE_NZ
-    NEXT    5
+    mov.b   @r11+, r0
+    add     #-5, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   @(r0, r14), r7
+    extu.b  r7, r7
+    add     #-1, r7
+    extu.b  r7, r7
+    mov.b   r7, @(r0, r14)
+    bt      .Lop_C6_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_C6_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_C6_x_out:
+    bra     exit_asm
+    nop
+.Lop_C6_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_E6:  ! INC zp
-    ZP_LOAD
-    add     #1, r1
-    extu.b  r1, r1
-    ZP_STORE_NZ
-    NEXT    5
+    mov.b   @r11+, r0
+    add     #-5, r12
+    extu.b  r0, r0
+    cmp/hs  r5, r11
+    mov.b   @(r0, r14), r7
+    extu.b  r7, r7
+    add     #1, r7
+    extu.b  r7, r7
+    mov.b   r7, @(r0, r14)
+    bt      .Lop_E6_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_E6_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_E6_x_out:
+    bra     exit_asm
+    nop
+.Lop_E6_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_8A:  ! TXA
     mov     r9, r8
     mov     r9, r7
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_8A_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_8A_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_8A_x_out:
+    bra     exit_asm
+    nop
+.Lop_8A_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_98:  ! TYA
     mov     r10, r8
     mov     r10, r7
-    NEXT    2
+    add     #-2, r12
+    cmp/hs  r5, r11
+    bt      .Lop_98_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_98_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_98_x_out:
+    bra     exit_asm
+    nop
+.Lop_98_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_49:  ! EOR #
     mov.b   @r11+, r0
     extu.b  r0, r0
@@ -1712,9 +2812,46 @@ op_E5:  ! SBC zp
     ADC_R1
     NEXT    3
 op_65:  ! ADC zp
-    ZP_LOAD
-    ADC_R1
-    NEXT    3
+    mov.b   @r11+, r0
+    mov     #1, r7
+    and     r6, r7
+    extu.b  r0, r0
+    add     r8, r7
+    mov.b   @(r0, r14), r4
+    mov     r6, r0
+    and     #0xbe, r0
+    extu.b  r4, r4
+    mov     r0, r6
+    add     r4, r7
+    xor     r7, r4
+    mov     r7, r0
+    shlr8   r0
+    and     #1, r0
+    xor     r7, r8
+    and     r4, r8
+    or      r0, r6
+    mov     r8, r0
+    shlr    r0
+    and     #0x40, r0
+    cmp/hs  r5, r11
+    extu.b  r7, r8
+    or      r0, r6
+    add     #-3, r12
+    mov     r8, r7
+    bt      .Lop_65_x_out    ! b0
+    mov.b   @r11+, r0
+    cmp/pl  r12
+    bf      .Lop_65_u_out    ! b1
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+.Lop_65_x_out:
+    bra     exit_asm
+    nop
+.Lop_65_u_out:
+    bra     exit_asm_unfetch
+    nop
 op_6D:  ! ADC abs
     FETCH16
     add     #-3, r12
@@ -1989,172 +3126,26 @@ cold_branch_taken:
 .Lcold_dummy_io:        .long dummy_io
 .Lcold_branch_taken:    .long branch_taken
 
-.macro COLD_NEXT n
-    bra     cold_next
-    add     #-\n, r12
-.endm
 
 ! DUMMY_RD through the trampoline
-.macro COLD_DUMMY_RD
-    mov     r3, r0
-    shll8   r0
-    mov     r4, r1
-    sub     r0, r1
-    mov     #0x20, r0
-    shll8   r0
-    sub     r0, r1
-    mov     #0x60, r0
-    shll8   r0
-    cmp/hs  r0, r1
-    bt      98f
-    bsr     cold_dummy_io
-    nop
-98:
-.endm
 
 ! (zp,X): the pointer at (operand + X) & $FF, both bytes in zero page; r4 = the address
-.macro ADDR_IZX
-    mov.b   @r11+, r0
-    add     r9, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r4
-    add     #1, r0
-    extu.b  r0, r0
-    mov.b   @(r0, r14), r0
-    extu.b  r4, r4
-    extu.b  r0, r0
-    shll8   r0
-    or      r0, r4
-.endm
 
 ! (zp,X) read, 6 cycles: the read on the last one
-.macro RD_IZX
-    ADDR_IZX
-    add     #-5, r12
-    bsr     cold_rd_abs
-    nop
-.endm
 
 ! zp,X: r4 = the address, r1 = the value
-.macro ZPX_LOAD
-    mov.b   @r11+, r0
-    add     r9, r0
-    extu.b  r0, r0
-    mov     r0, r4
-    mov.b   @(r0, r14), r1
-    extu.b  r1, r1
-.endm
 
 ! shifts of r0 (0-255) into r1, C from the bit shifted out
-.macro SH_ASL
-    mov     r0, r1
-    shll    r1
-    mov     r1, r2
-    shlr8   r2
-    extu.b  r1, r1
-    SET_C_R2
-.endm
-.macro SH_LSR
-    mov     #1, r2
-    and     r0, r2
-    mov     r0, r1
-    shlr    r1
-    SET_C_R2
-.endm
-.macro SH_ROL
-    mov     r0, r1
-    shll    r1
-    mov     r6, r0
-    and     #1, r0
-    or      r0, r1
-    mov     r1, r2
-    shlr8   r2
-    extu.b  r1, r1
-    SET_C_R2
-.endm
-.macro SH_ROR
-    mov     r0, r1
-    mov     #1, r2
-    and     r1, r2
-    mov     r6, r0
-    and     #1, r0
-    shll8   r0
-    or      r0, r1
-    shlr    r1
-    SET_C_R2
-.endm
 
 ! read-modify-write of memory once r4 holds the address and the cycles up to the read are taken (as RMW_INCDEC):
 ! read, write the old value back ($2000 up), write the result of \op (r0 -> r1)
-.macro COLD_RMW op
-    bsr     cold_rd_abs
-    mov.l   r4, @(32, r15)
-    mov.l   @(32, r15), r4
-    add     #-1, r12
-    mov.w   99f, r1
-    cmp/hs  r1, r4
-    bf      1f
-    mov.l   r0, @(36, r15)
-    bsr     cold_wr_abs
-    mov     r0, r1
-    ! an NMI raised by the first write is polled before the last one, so it isn't delayed (see write_byte $2000)
-    mov.l   @(4, r15), r1
-    mov.b   @(REG_NMI, r1), r0
-    cmp/eq  #2, r0
-    bf      2f
-    mov     #1, r0
-    mov.b   r0, @(REG_NMI, r1)
-2:  mov.l   @(32, r15), r4
-    mov.l   @(36, r15), r0
-1:  add     #-1, r12
-    \op
-    bsr     cold_wr_abs
-    mov     r1, r7
-    COLD_NEXT 1
-    .align 1
-99: .word 0x2000
-.endm
 
 ! zp,X read-modify-write, 6 cycles
-.macro ZPX_RMW op
-    ZPX_LOAD
-    mov     r1, r0
-    \op
-    ZP_STORE_NZ
-    COLD_NEXT 6
-.endm
 
 ! P from r0 into r6 / r7 (as cpu_run_asm's entry)
-.macro P_FROM_R0
-    extu.b  r0, r6
-    and     #0x80, r0
-    mov     r0, r7
-    mov     r6, r0
-    tst     #2, r0
-    bt      91f
-    bra     92f
-    shll    r7
-91: add     #1, r7
-92:
-.endm
 
 ! with an IRQ pending, IRQ_Poll from the I flag before the instruction (r6): IRQ_POLL_I_SET or IRQ_POLL_I_CLEAR.
 ! r1 = cpu_registers, r3 = IRQ_Request (non-zero when an IRQ is pending)
-.macro IRQ_POLL_BEFORE
-    mov.l   @(4, r15), r1
-    mov.b   @(REG_IRQ, r1), r0
-    extu.b  r0, r3
-    tst     r0, r0
-    bt      93f
-    mov     r6, r0
-    tst     #4, r0
-    movt    r0
-    add     #1, r0
-    mov     r1, r2
-    add     #REG_IRQ_POLL, r2
-    mov.b   r0, @r2
-93:
-.endm
 
 ! (zp,X)
 op_01:  ! ORA (zp,X)
@@ -2387,3 +3378,4 @@ op_40:  ! RTI: P, then PC; an IRQ it unmasks is taken by the C core before the n
 2:  add     #-6, r12
     bra     cold_exit
     nop
+

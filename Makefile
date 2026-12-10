@@ -262,6 +262,10 @@ $(DBGDIR)/romdisk.o: romdisk.o
 
 release: $(RELEXE)
 
+# the assembly core, from its hand-written source (checked in: run after editing emulator/6502_core_src.s)
+core:
+	python3 tools/gen_6502_core.py > emulator/6502_core.s
+
 $(RELEXE): HOT_DATA_LDFLAGS += $(if $(filter 1,$(HOT_SLOTS_LOOSE)),,-Wl,--defsym=FRNES_RODATA_SPAN=$(RODATA_SPAN_RELEASE))
 
 %/shlelf_place.xc: tools/shlelf_hot.xc $(PLACE)
