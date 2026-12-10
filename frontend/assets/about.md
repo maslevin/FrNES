@@ -23,6 +23,14 @@ FrNES is an NES emulator for the Sega Dreamcast. After 25 years in development, 
 - DC Mouse Support (as a Zapper, or as an Arkanoid Paddle)
 - Arkanoid Paddle Support (NES and Famicom Vaus controllers: Arkanoid, Arkanoid II, Chase H.Q.)
 
+## How it was made
+
+FrNES 1.0.0 was built with Claude, Anthropic's AI model. Between May 2025 and February 2026 I designed the architecture: the MMU-based memory map, the C CPU core and the first PPU. From October 2026 Claude wrote most of the code: the SH4 assembly CPU core, the completed PPU, nearly all the boards and features, the new menu pages and the test tooling.
+
+We wrote the assembly together, scoring it in skmp's sh4-sim pipeline simulator (later our own rewrite of it) and comparing it with GCC's output for idioms, searched the code and data layout in our fork of GDB's SH4 simulator, and checked every change on a cluster of five networked Dreamcasts.
+
+The menus go back to the first FrNES release: updated over the years, they keep their distinctive look.
+
 ## Thanks to
 - [Racoon](https://archive.org/download/pNesX_aloha): for pNesX, the original NES emulator for Playstation which kicked this whole project off so many years ago
 - Megan Potter for starting [KallistiOS](https://github.com/KallistiOS/KallistiOS) and major thanks to all its contributors and maintainers that have kept it running over the years
@@ -30,6 +38,7 @@ FrNES is an NES emulator for the Sega Dreamcast. After 25 years in development, 
 - [Falco Girgis](https://github.com/gyrovorbis) for SH4ZAM and his major support, technical help and promotion of the Dreamcast homebrew and hobbyist scene 
 - [Paul Cercueil](https://github.com/pcercuei) for sharing emulation ideas, VQ multi-codebook and for Bloom
 - [jnmartin84](https://github.com/jnmartin84) for sharing information on MMU usage
+- skmp, for sh4-sim ([try it online](https://skmp.gitlab.io/sh4-sim/), [source](https://gitlab.com/skmp/sh4-sim)), the SH4 pipeline simulator that guided the assembly core's scheduling and that our own pipeline simulator is modelled on
 - M. Bibaud and the MesenCE team for [Mesen](https://www.mesen.ca), which was extremely helpful and influential in the development of FrNES 1.0.0
 - BizHawk (NesHawk), used with Mesen 2 as an accuracy reference; NesHawk's power-on and reset timing is followed so BizHawk movies sync
 - The [NESdev wiki](https://www.nesdev.org/wiki/) and its community, for the hardware's documentation and the 2C02G, 2C07 and 2C03 palettes
