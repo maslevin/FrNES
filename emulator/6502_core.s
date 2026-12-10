@@ -1366,8 +1366,11 @@ op_4C:  ! JMP abs
 .macro TAKEN
     mov     r11, r2
     add     r1, r11
+    mov     #-4, r3
     xor     r11, r2
+    cmp/eq  r1, r3
     swap.b  r2, r0
+    bt      branch_wait
     tst     #0xff, r0
     bf      branch_page
     cmp/hs  r5, r11
@@ -1397,6 +1400,13 @@ op_B0:  ! BCS
     bf      branch_taken
     add     #-2, r12
     DISPATCH_INLINE
+
+op_90:  ! BCC
+    mov     r6, r0
+    tst     #1, r0
+    bf/s    branch_not_taken
+    mov.b   @r11+, r1
+    TAKEN
 
 branch_exit:
     bra     exit_asm
@@ -1433,6 +1443,10 @@ branch_not_taken:
     add     #-2, r12
     DISPATCH_INLINE
 
+! (the wait loop check, out of the 8 bit branches' reach)
+branch_wait:
+    bra     branch_wait_check
+    nop
     .align 2
 .Lcpu_poll_early:   .long _cpu_poll_early
 
@@ -1459,12 +1473,110 @@ op_10:  ! BPL (taken when N clear)
     bf/s    branch_not_taken
     mov.b   @r11+, r1
     TAKEN
-op_90:  ! BCC
-    mov     r6, r0
-    tst     #1, r0
-    bf/s    branch_not_taken
-    mov.b   @r11+, r1
-    TAKEN
+
+!---------------------------------------------------------------------------------------------------------------------
+! branch_wait: a taken branch back over a 2 byte instruction (r11 = the target, r12 before the branch's 3 cycles, r0
+! the page check's). A two instruction wait loop, a zero page LDA / LDX / LDY / CMP / CPX / CPY and this branch ("wait for the
+! NMI handler to set a flag": 57-74 % of all instructions in 1943, Super Spike V'Ball, Vs. Mighty Bomb Jack), leaves
+! the machine the same on every pass when the read, made again with what the byte holds now, leaves A, X, Y, P as they
+! are (not so when an interrupt came between the read and the branch and its handler changed the byte). Nothing but
+! the CPU writes RAM and an interrupt ends the batch, so the passes are taken at once, as JMP to itself does, all but
+! the last two or more, which run as usual and end the batch exactly as before (the C core's wait_loop_skip).
+!---------------------------------------------------------------------------------------------------------------------
+branch_wait_check:
+    tst     #0xff, r0           ! (r0: the page check's, from TAKEN)
+    bf      branch_wait_page
+    mov.b   @r11, r3            ! the loop's opcode
+    mov.b   @(1, r11), r0
+    extu.b  r0, r0
+    mov.b   @(r0, r14), r2      ! m, the byte it reads
+    extu.b  r2, r2
+    mov     r3, r0              ! (sign extended, as cmp/eq #imm compares)
+    cmp/eq  #0xa5, r0
+    bt/s    1f
+    mov     r8, r4
+    cmp/eq  #0xa6, r0
+    bt/s    1f
+    mov     r9, r4
+    cmp/eq  #0xa4, r0
+    bt/s    1f
+    mov     r10, r4
+    cmp/eq  #0xc5, r0
+    bt/s    2f
+    mov     r8, r4
+    cmp/eq  #0xe4, r0
+    bt/s    2f
+    mov     r9, r4
+    cmp/eq  #0xc4, r0
+    bt/s    2f
+    mov     r10, r4
+    bra     branch_wait_run
+    nop
+1:  ! a load: the register and the N / Z result already m
+    cmp/eq  r2, r4
+    bf      branch_wait_run
+    cmp/eq  r2, r7
+    bf      branch_wait_run
+    bra     3f
+    nop
+2:  ! a compare: C and the N / Z result already those of reg - m
+    cmp/hs  r2, r4
+    movt    r0
+    mov     r6, r1
+    xor     r0, r1
+    shlr    r1
+    bt      branch_wait_run     ! (C differs)
+    sub     r2, r4
+    extu.b  r4, r4
+    cmp/eq  r4, r7
+    bf      branch_wait_run
+3:  ! not with an NMI pending (one delayed by an instruction is taken after this branch)
+    mov.l   @(4, r15), r1
+    mov.b   @(REG_NMI, r1), r0
+    tst     r0, r0
+    bf      branch_wait_run
+    ! passes of 6 cycles in the budget left after the branch: q = (r12 - 3) / 6 ((x * 0xaaab) >> 18, x < 65536)
+    mov     r12, r1
+    add     #-3, r1
+    cmp/pl  r1
+    bf      branch_wait_run
+    mov.w   .Lc_aaab_w, r2
+    extu.w  r2, r2
+    mul.l   r2, r1
+    sts     macl, r1
+    shlr16  r1
+    shlr2   r1
+    ! all but the last two: r12 -= (q - 2) * 6
+    add     #-2, r1
+    cmp/pl  r1
+    bf      branch_wait_run
+    add     r1, r1
+    mov     r1, r0
+    add     r1, r1
+    add     r0, r1
+    sub     r1, r12
+branch_wait_run:
+    cmp/hs  r5, r11
+    bt      branch_wait_region_out
+    mov.b   @r11+, r0
+    add     #-3, r12
+    cmp/pl  r12
+    bf      branch_wait_budget_out
+    shll2   r0
+    mov.l   @(r0, r13), r1
+    jmp     @r1
+    nop
+branch_wait_page:
+    bra     branch_page
+    nop
+branch_wait_region_out:
+    bra     branch_region_out
+    nop
+branch_wait_budget_out:
+    bra     branch_budget_out
+    nop
+    .align 1
+.Lc_aaab_w: .word 0xaaab
 
 ! store r1 to zero page r4, N/Z from r1
 .macro ZP_STORE_NZ

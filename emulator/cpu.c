@@ -230,6 +230,11 @@ _Static_assert(offsetof(_6502_registers_t, READ_SKIP) == 28 && offsetof(_6502_re
             cycles += 1; \
             /* polls before its second cycle, not its last (see cpu_poll_early) */ \
             cpu_poll_early = 1; \
+            /* back over one instruction of 2 or 3 bytes: maybe a wait loop (wait_loop_skip) */ \
+            if (__builtin_expect((uint8_t)(byte_value + 5) <= 1, 0)) { \
+                cycles += wait_loop_skip(address, byte_value, r_a, r_x, r_y, r_p, budget - cycles_done - cycles, \
+                                         cpu_cycle_total + cycles_done + cycles); \
+            } \
         } \
         r_pc = address; \
     }
@@ -596,6 +601,91 @@ void cpu_run_devices() {
  *
  * @return the number of cycles run, or CPU_HALTED for an unimplemented (JAM) opcode with PC left on it
  */
+/*
+ * A two instruction wait loop: a read of RAM that changes nothing but A, X or Y and the flags (LDA / LDX / LDY / CMP /
+ * CPX / CPY / BIT, zero page or absolute in $0000-$07FF), then a taken branch back to it on the same page ("wait for the
+ * NMI handler to set a flag": 57-74 % of all instructions in 1943, Super Spike V'Ball and Vs. Mighty Bomb Jack). Each
+ * pass leaves the machine as the one before, and nothing but the CPU writes RAM: the value read can only change in an
+ * interrupt handler, and an interrupt ends the batch. So the passes to the batch's end are taken at once, as JMP to
+ * itself does: all but the last two (or more), which run as usual and end the batch exactly as before. 'target' is the
+ * branch's target, 'offset' its operand (-4 or -5), 'remaining' the batch's cycles left after the branch, 'now' the
+ * cycle the branch ends on.
+ * @return the cycles of the passes taken
+ */
+static inline __attribute__((always_inline)) uint32 wait_loop_skip(uint16_t target, uint8_t offset, uint8_t a,
+                                                                   uint8_t x, uint8_t y, uint8_t p, uint32 remaining,
+                                                                   uint32_t now) {
+    // (only when the instruction boundary's poll has nothing to do, as in the loop's every pass: no NMI, no IRQ the
+    // I flag lets through, no poll state left over, no DMA due; and not with the batch used up)
+    if (((int32_t)remaining <= 0) || cpu_registers -> NMI_Request || cpu_registers -> IRQ_Poll || cpu_irq_raise_recent ||
+        (cpu_registers -> IRQ_Request && !(p & FLAG_I)) || cpu_exact_due(now) || IS_IO_INSTRUCTION(target)) {
+        return 0;
+    }
+#ifdef FRNES_HOST
+    // (not while tracing: the trace shows every pass)
+    if (cpu_host_trace) {
+        return 0;
+    }
+#endif
+    // the instruction again, with what its operand holds now, must leave A, X, Y and P as they are: then every pass
+    // is the same (not so when an interrupt came between the read and the branch and its handler changed the value)
+    uint8_t op = READ_BYTE(target), m, reg;
+    uint32 pass;
+    if ((op & 0x0f) == 0x05 || (op & 0x0f) == 0x06 || (op & 0x0f) == 0x04) {          // zero page: 3 + 3 cycles
+        if (offset != (uint8_t)-4) {
+            return 0;
+        }
+        m = NES_WINDOW_BYTE(READ_BYTE(target + 1));
+        pass = 6;
+    } else {                                                                            // absolute: 4 + 3 cycles
+        uint16_t operand = READ_BYTE(target + 1) | (READ_BYTE(target + 2) << 8);
+        if ((offset != (uint8_t)-5) || (operand >= 0x0800)) {
+            return 0;
+        }
+        m = NES_WINDOW_BYTE(operand);
+        pass = 7;
+    }
+    switch (op) {
+        case 0xA5: case 0xAD: reg = a; goto load;                                       // LDA
+        case 0xA6: case 0xAE: reg = x; goto load;                                       // LDX
+        case 0xA4: case 0xAC: reg = y;                                                  // LDY
+        load:
+            if ((reg != m) || ((p & (FLAG_N | FLAG_Z)) != ((m & FLAG_N) | (m ? 0 : FLAG_Z)))) {
+                return 0;
+            }
+            break;
+        case 0xC5: case 0xCD: reg = a; goto compare;                                    // CMP
+        case 0xE4: case 0xEC: reg = x; goto compare;                                    // CPX
+        case 0xC4: case 0xCC: reg = y;                                                  // CPY
+        compare:
+            if ((p & (FLAG_N | FLAG_Z | FLAG_C)) !=
+                ((((uint8_t)(reg - m)) & FLAG_N) | ((reg == m) ? FLAG_Z : 0) | ((reg >= m) ? FLAG_C : 0))) {
+                return 0;
+            }
+            break;
+        case 0x24: case 0x2C:                                                           // BIT
+            if ((p & (FLAG_N | FLAG_V | FLAG_Z)) != ((m & (FLAG_N | FLAG_V)) | ((a & m) ? 0 : FLAG_Z))) {
+                return 0;
+            }
+            break;
+        default:
+            return 0;
+    }
+    // (not past the point a DMC request predicted since the batch was sized, by the DMA before it, is handed over to
+    // cpu_exact.c at: as JMP to itself)
+    if (apu_dmc_request_due) {
+        int32_t window = (int32_t)(apu_dmc_request_time - CPU_EXACT_LEAD - now);
+        if (window < (int32_t)remaining) {
+            remaining = (window > 0) ? (uint32_t)window : 0;
+        }
+    }
+#ifndef WAIT_LOOP_KEEP
+#define WAIT_LOOP_KEEP 2
+#endif
+    uint32 passes = remaining / pass;
+    return (passes > WAIT_LOOP_KEEP) ? (passes - WAIT_LOOP_KEEP) * pass : 0;
+}
+
 #if defined(CPU_C_ONLY) || defined(FRNES_HOST)
 #ifdef CPU_C_ONLY
 // (the C core's interpreter: in its own hot slot, "c", tools/hot_slots.py, so cold code growing elsewhere can't move it)
