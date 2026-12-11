@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes emulator/6502_core.s, the 6502's SH4 assembly core, from its hand-written source:
     python3 tools/gen_6502_core.py > emulator/6502_core.s
-    (GEN_SRC=file: another source; GEN_HOT=share: the opcodes given their own dispatch; GEN_SCHED=0: no scheduling;
+    (GEN_SRC=file: another source; GEN_HOT=share: the opcodes scheduled; GEN_DISPATCH=share
+    (default GEN_HOT): those of them given their own dispatch; GEN_SCHED=0: no scheduling;
     GEN_SCHED_CACHE=file keeps the scheduler's results by handler text)
 
 The source (emulator/6502_core_src.s) is the core as written by hand: its handlers end in NEXT n, a bra to the one
@@ -27,6 +28,7 @@ import sh4_sched  # noqa: E402
 
 SRC = os.environ.get("GEN_SRC", os.path.join(TOOLS, "..", "emulator", "6502_core_src.s"))
 HOT = float(os.environ.get("GEN_HOT", "0.004"))
+DISPATCH = float(os.environ.get("GEN_DISPATCH", str(HOT)))
 GLOBAL = re.compile(r"^([A-Za-z_]\w*):")
 HANDLER = re.compile(r"^op_([0-9A-F]{2}):")
 
@@ -263,7 +265,9 @@ def main():
         tail = []
         while body and not strip(body[-1]):
             tail.insert(0, body.pop())
-        body, used = own_dispatch(body, tag)
+        used = False
+        if shares.get(op, 0.0) >= DISPATCH:
+            body, used = own_dispatch(body, tag)
         if used:
             own.append(op)
         body = numeric_to_local(body, tag)
@@ -281,6 +285,7 @@ def main():
 
     out = middle(out)
     out = sh4_sched_fill(out)
+    out = share_stubs(out)
     print("! written by tools/gen_6502_core.py from emulator/6502_core_src.s: don't edit (edit the source and run it)")
     print("\n".join(out))
     if sched:
@@ -291,8 +296,8 @@ def main():
                              100.0 * (sched.after - sched.before) / max(sched.before, 1e-9), sh4_sched.CHECK))
     covered = sum(shares.get(o, 0.0) for o in own)
     sys.stderr.write("gen_6502_core: %d handlers with their own dispatch (%.1f%% of instructions), %d scheduled; "
-                     "%d delay slots filled\n" % (len(own), 100 * covered, len(sched.done) if sched else 0,
-                                                  sh4_sched_fill.count))
+                     "%d delay slots filled; %d stubs shared\n" % (len(own), 100 * covered, len(sched.done) if sched else 0,
+                                                  sh4_sched_fill.count, share_stubs.dropped))
 
 
 def middle(lines):
@@ -331,6 +336,82 @@ def middle(lines):
     while strip(rest[at - 1]).startswith("!") or not strip(rest[at - 1]):
         at -= 1
     return rest[:at] + block + [""] + rest[at:]
+
+
+def line_bytes(line):
+    """a line's bytes (macros expanded): two an instruction, four a .long, two a .word"""
+    total = 0
+    for x in expand([line], MACROS):
+        t = strip(x)
+        t = re.sub(r"^\.?\w+:\s*", "", t)
+        if not t:
+            continue
+        if t.startswith(".long"):
+            total += 4 * len(t.split(","))
+        elif t.startswith(".word"):
+            total += 2 * len(t.split(","))
+        elif not t.startswith("."):
+            total += 2
+    return total
+
+
+STUB = re.compile(r"^\.L(op_[0-9A-F]{2})_([xu])_out:$")
+REACH = 200   # (a bt / bf reaches -252..+258 bytes; the rest is room for .align padding moving)
+
+
+def share_stubs(lines):
+    """each own-dispatch handler's ways out (bra exit_asm / exit_asm_unfetch stubs) are dropped when its 8 bit
+    branches reach exit_asm itself or a stub kept before them: those 8 bytes a handler are most of what the own
+    dispatches cost the I-cache past their 16 bytes of tail. (Positions from the layout before any removal: a
+    removal only brings a branch and its target closer.)"""
+    pos, at = [], 0
+    for line in lines:
+        t = strip(line)
+        m = re.match(r"^\.(?:p2)?align\s+(\d+)", t)
+        if m:
+            a = 1 << int(m.group(1))
+            at = (at + a - 1) // a * a
+        elif t.startswith(".section"):
+            at = 0
+        pos.append(at)
+        at += line_bytes(line)
+    where = {}
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\.?\w+):", strip(line))
+        if m:
+            where[m.group(1)] = i
+    kept = {"x": ["exit_asm"], "u": ["exit_asm_unfetch"]}
+    redirect, drop = {}, set()
+    for i, line in enumerate(lines):
+        m = STUB.match(strip(line))
+        if not m:
+            continue
+        tag, kind, name = m.group(1), m.group(2), strip(line)[:-1]
+        refs = [j for j, l in enumerate(lines)
+                if re.match(r"^\s*b[tf](?:/s)?\s+%s\s*$" % re.escape(name), l.split("!")[0])]
+        def near(target):
+            return all(-REACH <= pos[where[target]] - pos[j] <= REACH for j in refs)
+        to = next((c for c in kept[kind][:1] + kept[kind][:0:-1] if near(c)), None)
+        plain = i + 2 < len(lines) and strip(lines[i + 1]).split()[:1] == ["bra"] and strip(lines[i + 2]) == "nop"
+        if to and refs and plain:
+            redirect[name] = to
+            drop.update((i, i + 1, i + 2))
+        else:
+            kept[kind].append(name)
+    out = []
+    for i, line in enumerate(lines):
+        if i in drop:
+            continue
+        code, bang, comment = line.partition("!")
+        m = re.match(r"^(\s*b[tf](?:/s)?\s+)(\.L\w+_out)(\s*)$", code)
+        if m and m.group(2) in redirect:
+            line = m.group(1) + redirect[m.group(2)] + m.group(3) + bang + comment
+        out.append(line)
+    share_stubs.dropped = len(redirect)
+    return out
+
+
+share_stubs.dropped = 0
 
 
 def sh4_sched_fill(lines):

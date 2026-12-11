@@ -849,19 +849,13 @@ op_A2:  ! LDX #
     extu.b  r9, r9
     cmp/hs  r5, r11
     mov     r9, r7
-    bt      .Lop_A2_x_out    ! b0
+    bt      .Lop_A9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A2_u_out    ! b1
+    bf      .Lop_A9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A2_x_out:
-    bra     exit_asm
-    nop
-.Lop_A2_u_out:
-    bra     exit_asm_unfetch
     nop
 op_A0:  ! LDY #
     mov.b   @r11+, r10
@@ -869,19 +863,13 @@ op_A0:  ! LDY #
     extu.b  r10, r10
     cmp/hs  r5, r11
     mov     r10, r7
-    bt      .Lop_A0_x_out    ! b0
+    bt      .Lop_A9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A0_u_out    ! b1
+    bf      .Lop_A9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A0_x_out:
-    bra     exit_asm
-    nop
-.Lop_A0_u_out:
-    bra     exit_asm_unfetch
     nop
 op_A5:  ! LDA zp
     mov.b   @r11+, r0
@@ -891,19 +879,13 @@ op_A5:  ! LDA zp
     mov.b   @(r0, r14), r8
     extu.b  r8, r8
     mov     r8, r7
-    bt      .Lop_A5_x_out    ! b0
+    bt      .Lop_A9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A5_u_out    ! b1
+    bf      .Lop_A9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A5_x_out:
-    bra     exit_asm
-    nop
-.Lop_A5_u_out:
-    bra     exit_asm_unfetch
     nop
 op_A6:  ! LDX zp
     mov.b   @r11+, r0
@@ -913,19 +895,13 @@ op_A6:  ! LDX zp
     mov.b   @(r0, r14), r9
     extu.b  r9, r9
     mov     r9, r7
-    bt      .Lop_A6_x_out    ! b0
+    bt      .Lop_A9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A6_u_out    ! b1
+    bf      .Lop_A9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A6_x_out:
-    bra     exit_asm
-    nop
-.Lop_A6_u_out:
-    bra     exit_asm_unfetch
     nop
 op_A4:  ! LDY zp
     mov.b   @r11+, r0
@@ -935,19 +911,13 @@ op_A4:  ! LDY zp
     mov.b   @(r0, r14), r10
     extu.b  r10, r10
     mov     r10, r7
-    bt      .Lop_A4_x_out    ! b0
+    bt      .Lop_A9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A4_u_out    ! b1
+    bf      .Lop_A9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A4_x_out:
-    bra     exit_asm
-    nop
-.Lop_A4_u_out:
-    bra     exit_asm_unfetch
     nop
 op_B5:  ! LDA zp,X
     mov.b   @r11+, r0
@@ -978,19 +948,13 @@ op_85:  ! STA zp
     extu.b  r0, r0
     cmp/hs  r5, r11
     mov.b   r8, @(r0, r14)
-    bt      .Lop_85_x_out    ! b0
+    bt      .Lop_B5_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_85_u_out    ! b1
+    bf      .Lop_B5_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_85_x_out:
-    bra     exit_asm
-    nop
-.Lop_85_u_out:
-    bra     exit_asm_unfetch
     nop
 op_95:  ! STA zp,X
     mov.b   @r11+, r0
@@ -1004,19 +968,13 @@ op_86:  ! STX zp
     extu.b  r0, r0
     cmp/hs  r5, r11
     mov.b   r9, @(r0, r14)
-    bt      .Lop_86_x_out    ! b0
+    bt      .Lop_B5_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_86_u_out    ! b1
+    bf      .Lop_B5_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_86_x_out:
-    bra     exit_asm
-    nop
-.Lop_86_u_out:
-    bra     exit_asm_unfetch
     nop
 op_AD:  ! LDA abs
     mov.b   @r11+, r4
@@ -1032,19 +990,13 @@ op_AD:  ! LDA abs
     mov     r0, r7
     add     #-1, r12
     cmp/hs  r5, r11
-    bt      .Lop_AD_x_out    ! b0
+    bt      .Lop_B5_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_AD_u_out    ! b1
+    bf      .Lop_B5_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_AD_x_out:
-    bra     exit_asm
-    nop
-.Lop_AD_u_out:
-    bra     exit_asm_unfetch
     nop
 op_AC:  ! LDY abs
     FETCH16
@@ -1150,19 +1102,13 @@ op_B9:  ! LDA abs,Y
     mov     r0, r7
     add     #-1, r12
     cmp/hs  r5, r11
-    bt      .Lop_B9_x_out    ! b2
+    bt      .Lop_BD_x_out    ! b2
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_B9_u_out    ! b3
+    bf      .Lop_BD_u_out    ! b3
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_B9_x_out:
-    bra     exit_asm
-    nop
-.Lop_B9_u_out:
-    bra     exit_asm_unfetch
     nop
 op_B1:  ! LDA (zp),Y
     mov.b   @r11+, r0
@@ -1208,19 +1154,13 @@ op_B1:  ! LDA (zp),Y
     mov     r0, r7
     add     #-1, r12
     cmp/hs  r5, r11
-    bt      .Lop_B1_x_out    ! b2
+    bt      .Lop_BD_x_out    ! b2
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_B1_u_out    ! b3
+    bf      .Lop_BD_u_out    ! b3
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_B1_x_out:
-    bra     exit_asm
-    nop
-.Lop_B1_u_out:
-    bra     exit_asm_unfetch
     nop
 op_8D:  ! STA abs
     mov.b   @r11+, r4
@@ -1283,19 +1223,13 @@ op_9D:  ! STA abs,X (always reads the address with only the low byte indexed fir
     mov     r8, r1
     add     #-1, r12
     cmp/hs  r5, r11
-    bt      .Lop_9D_x_out    ! b1
+    bt      .Lop_8D_x_out    ! b1
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_9D_u_out    ! b2
+    bf      .Lop_8D_u_out    ! b2
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_9D_x_out:
-    bra     exit_asm
-    nop
-.Lop_9D_u_out:
-    bra     exit_asm_unfetch
     nop
 op_99:  ! STA abs,Y (always reads the address with only the low byte indexed first)
     mov.b   @r11+, r4
@@ -1332,19 +1266,13 @@ op_99:  ! STA abs,Y (always reads the address with only the low byte indexed fir
     mov     r8, r1
     add     #-1, r12
     cmp/hs  r5, r11
-    bt      .Lop_99_x_out    ! b1
+    bt      exit_asm    ! b1
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_99_u_out    ! b2
+    bf      exit_asm_unfetch    ! b2
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_99_x_out:
-    bra     exit_asm
-    nop
-.Lop_99_u_out:
-    bra     exit_asm_unfetch
     nop
     .global _cpu_run_asm
     .align 5
@@ -1712,19 +1640,13 @@ op_88:  ! DEY
     extu.b  r10, r10
     add     #-2, r12
     mov     r10, r7
-    bt      .Lop_88_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_88_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_88_x_out:
-    bra     exit_asm
-    nop
-.Lop_88_u_out:
-    bra     exit_asm_unfetch
     nop
 op_E8:  ! INX
     add     #1, r9
@@ -1732,19 +1654,13 @@ op_E8:  ! INX
     extu.b  r9, r9
     add     #-2, r12
     mov     r9, r7
-    bt      .Lop_E8_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_E8_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_E8_x_out:
-    bra     exit_asm
-    nop
-.Lop_E8_u_out:
-    bra     exit_asm_unfetch
     nop
 op_CA:  ! DEX
     add     #-1, r9
@@ -1752,76 +1668,52 @@ op_CA:  ! DEX
     extu.b  r9, r9
     add     #-2, r12
     mov     r9, r7
-    bt      .Lop_CA_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_CA_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_CA_x_out:
-    bra     exit_asm
-    nop
-.Lop_CA_u_out:
-    bra     exit_asm_unfetch
     nop
 op_A8:  ! TAY
     mov     r8, r10
     mov     r8, r7
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_A8_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_A8_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_A8_x_out:
-    bra     exit_asm
-    nop
-.Lop_A8_u_out:
-    bra     exit_asm_unfetch
     nop
 op_AA:  ! TAX
     mov     r8, r9
     mov     r8, r7
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_AA_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_AA_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_AA_x_out:
-    bra     exit_asm
-    nop
-.Lop_AA_u_out:
-    bra     exit_asm_unfetch
     nop
 op_18:  ! CLC
     mov     #-2, r0
     and     r0, r6
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_18_x_out    ! b0
+    bt      .Lop_C8_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_18_u_out    ! b1
+    bf      .Lop_C8_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_18_x_out:
-    bra     exit_asm
-    nop
-.Lop_18_u_out:
-    bra     exit_asm_unfetch
     nop
 op_38:  ! SEC
     mov     r6, r0
@@ -1846,19 +1738,13 @@ op_38:  ! SEC
 op_EA:  ! NOP
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_EA_x_out    ! b0
+    bt      .Lop_38_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_EA_u_out    ! b1
+    bf      .Lop_38_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_EA_x_out:
-    bra     exit_asm
-    nop
-.Lop_EA_u_out:
-    bra     exit_asm_unfetch
     nop
 
 !=====================================================================================================================
@@ -1871,19 +1757,13 @@ op_29:  ! AND #
     cmp/hs  r5, r11
     and     r0, r8
     mov     r8, r7
-    bt      .Lop_29_x_out    ! b0
+    bt      .Lop_38_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_29_u_out    ! b1
+    bf      .Lop_38_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_29_x_out:
-    bra     exit_asm
-    nop
-.Lop_29_u_out:
-    bra     exit_asm_unfetch
     nop
 op_09:  ! ORA #
     mov.b   @r11+, r0
@@ -1900,19 +1780,13 @@ op_05:  ! ORA zp
     extu.b  r0, r0
     or      r0, r8
     mov     r8, r7
-    bt      .Lop_05_x_out    ! b0
+    bt      .Lop_38_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_05_u_out    ! b1
+    bf      .Lop_38_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_05_x_out:
-    bra     exit_asm
-    nop
-.Lop_05_u_out:
-    bra     exit_asm_unfetch
     nop
 op_4A:  ! LSR A
     mov     r8, r0
@@ -1924,19 +1798,13 @@ op_4A:  ! LSR A
     add     #-2, r12
     mov     r8, r7
     or      r0, r6
-    bt      .Lop_4A_x_out    ! b0
+    bt      .Lop_38_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_4A_u_out    ! b1
+    bf      .Lop_38_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_4A_x_out:
-    bra     exit_asm
-    nop
-.Lop_4A_u_out:
-    bra     exit_asm_unfetch
     nop
 op_0A:  ! ASL A
     mov     r8, r0
@@ -1952,19 +1820,13 @@ op_0A:  ! ASL A
     or      r0, r6
     mov     r8, r7
     add     #-2, r12
-    bt      .Lop_0A_x_out    ! b0
+    bt      .Lop_38_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_0A_u_out    ! b1
+    bf      .Lop_38_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_0A_x_out:
-    bra     exit_asm
-    nop
-.Lop_0A_u_out:
-    bra     exit_asm_unfetch
     nop
 
 
@@ -2008,19 +1870,13 @@ op_E0:  ! CPX #
     add     #-2, r12
     extu.b  r7, r7
     or      r0, r6
-    bt      .Lop_E0_x_out    ! b0
+    bt      .Lop_C9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_E0_u_out    ! b1
+    bf      .Lop_C9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_E0_x_out:
-    bra     exit_asm
-    nop
-.Lop_E0_u_out:
-    bra     exit_asm_unfetch
     nop
 
 
@@ -2052,19 +1908,13 @@ op_69:  ! ADC #
     and     #0x40, r0
     cmp/hs  r5, r11
     or      r0, r6
-    bt      .Lop_69_x_out    ! b0
+    bt      .Lop_C9_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_69_u_out    ! b1
+    bf      .Lop_C9_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_69_x_out:
-    bra     exit_asm
-    nop
-.Lop_69_u_out:
-    bra     exit_asm_unfetch
     nop
 op_79:  ! ADC abs,Y
     INDEX_ABS r10
@@ -2130,19 +1980,13 @@ op_68:  ! PLA
     mov.b   r0, @(REG_SP, r7)
     extu.b  r8, r8
     mov     r8, r7
-    bt      .Lop_68_x_out    ! b0
+    bt      .Lop_48_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_68_u_out    ! b1
+    bf      .Lop_48_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_68_x_out:
-    bra     exit_asm
-    nop
-.Lop_68_u_out:
-    bra     exit_asm_unfetch
     nop
 
 op_20:  ! JSR abs, pushes the address of the instruction's last byte. The target's high byte is read after the
@@ -2179,19 +2023,13 @@ op_20:  ! JSR abs, pushes the address of the instruction's last byte. The target
     nop
     add     #-6, r12
     cmp/hs  r5, r11
-    bt      .Lop_20_x_out    ! b0
+    bt      .Lop_48_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_20_u_out    ! b1
+    bf      .Lop_48_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_20_x_out:
-    bra     exit_asm
-    nop
-.Lop_20_u_out:
-    bra     exit_asm_unfetch
     nop
 
 op_60:  ! RTS
@@ -2278,19 +2116,13 @@ op_4C:  ! JMP abs
     nop
     add     #-3, r12
     cmp/hs  r5, r11
-    bt      .Lop_4C_x_out    ! b3
+    bt      .Lop_60_x_out    ! b3
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_4C_u_out    ! b4
+    bf      .Lop_60_u_out    ! b4
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_4C_x_out:
-    bra     exit_asm
-    nop
-.Lop_4C_u_out:
-    bra     exit_asm_unfetch
     nop
     .align 1
 .Lc_aaab:
@@ -2319,19 +2151,13 @@ op_30:  ! BMI (taken when N set)
     bf      branch_taken    ! b0
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_30_x_out    ! b1
+    bt      .Lop_60_x_out    ! b1
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_30_u_out    ! b2
+    bf      .Lop_60_u_out    ! b2
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_30_x_out:
-    bra     exit_asm
-    nop
-.Lop_30_u_out:
-    bra     exit_asm_unfetch
     nop
 op_B0:  ! BCS
     mov.b   @r11+, r1
@@ -2340,19 +2166,13 @@ op_B0:  ! BCS
     bf      branch_taken    ! b0
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_B0_x_out    ! b1
+    bt      .Lop_60_x_out    ! b1
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_B0_u_out    ! b2
+    bf      .Lop_60_u_out    ! b2
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_B0_x_out:
-    bra     exit_asm
-    nop
-.Lop_B0_u_out:
-    bra     exit_asm_unfetch
     nop
 
 op_90:  ! BCC
@@ -2678,19 +2498,13 @@ op_C6:  ! DEC zp
     add     #-1, r7
     extu.b  r7, r7
     mov.b   r7, @(r0, r14)
-    bt      .Lop_C6_x_out    ! b0
+    bt      .Lop_26_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_C6_u_out    ! b1
+    bf      .Lop_26_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_C6_x_out:
-    bra     exit_asm
-    nop
-.Lop_C6_u_out:
-    bra     exit_asm_unfetch
     nop
 op_E6:  ! INC zp
     mov.b   @r11+, r0
@@ -2702,19 +2516,13 @@ op_E6:  ! INC zp
     add     #1, r7
     extu.b  r7, r7
     mov.b   r7, @(r0, r14)
-    bt      .Lop_E6_x_out    ! b0
+    bt      .Lop_26_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_E6_u_out    ! b1
+    bf      .Lop_26_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_E6_x_out:
-    bra     exit_asm
-    nop
-.Lop_E6_u_out:
-    bra     exit_asm_unfetch
     nop
 op_8A:  ! TXA
     mov     r9, r8
@@ -2740,19 +2548,13 @@ op_98:  ! TYA
     mov     r10, r7
     add     #-2, r12
     cmp/hs  r5, r11
-    bt      .Lop_98_x_out    ! b0
+    bt      .Lop_8A_x_out    ! b0
     mov.b   @r11+, r0
     cmp/pl  r12
-    bf      .Lop_98_u_out    ! b1
+    bf      .Lop_8A_u_out    ! b1
     shll2   r0
     mov.l   @(r0, r13), r1
     jmp     @r1
-    nop
-.Lop_98_x_out:
-    bra     exit_asm
-    nop
-.Lop_98_u_out:
-    bra     exit_asm_unfetch
     nop
 op_49:  ! EOR #
     mov.b   @r11+, r0
