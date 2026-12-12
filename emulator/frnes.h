@@ -123,6 +123,81 @@ typedef struct {
 #define FRNES_CROP_MAX_X 64
 #define FRNES_CROP_MAX_Y 60
 
+#define FRNES_CHEATS 3
+
+/*
+ * The chain's blob: what FRNES.BIN (make chain, chain_main.c) takes from FrCast, the Fr-series menu program, in the
+ * launch block (launch_abi.h's emulator_settings), and hands back with the game's changes. frnes_settings_t first, then
+ * what FrNES's own menus handed the emulator through calls (frontend/frontend.c's launchEmulatorMovie). FrCast keeps a
+ * copy (frontend/abi/frnes_settings.h) and its tools/abi_check.sh compares the two: a change here is a change there,
+ * with FRNES_CHAIN_VERSION moved. Taken only when the block's emulator_settings_size is sizeof(frnes_chain_settings_t)
+ */
+// each Dreamcast port's NES port and device (frontend/options.h's Port_Options.plug): bits 0-2 the NES port
+// (FRNES_PLUG_OWN: its own, 1 ... 4 NES port 1 ... 4, FRNES_PLUG_NONE: none), bits 3-4 the device (FRNES_DEVICE_*,
+// input.h's INPUT_DEVICE_*)
+#define FRNES_PLUG_OWN 0
+#define FRNES_PLUG_NONE 5
+#define FRNES_DEVICE_AUTO 0
+#define FRNES_DEVICE_PAD 1
+#define FRNES_DEVICE_ZAPPER 2
+#define FRNES_DEVICE_PADDLE 3
+#define FRNES_DEVICE_SHIFT 3
+
+// four players (input.h's INPUT_FOUR_SCORE_*): the game's, off, on
+#define FRNES_FOUR_SCORE_AUTO 0
+#define FRNES_FOUR_SCORE_OFF 1
+#define FRNES_FOUR_SCORE_ON 2
+
+// the sound (apu_synth.h's APU_SYNTH_FILTER_* and _QUALITY_*)
+#define FRNES_SOUND_FILTER_OFF 0
+#define FRNES_SOUND_FILTER_NES 1
+#define FRNES_SOUND_FILTER_FAMICOM 2
+#define FRNES_SOUND_QUALITY_STANDARD 0
+#define FRNES_SOUND_QUALITY_HIGH 1
+
+#define FRNES_CHAIN_VERSION 1
+
+typedef struct {
+    // pads[n]: NES port n's buttons, those of the Dreamcast port plugged into it (the menu program fills them so)
+    frnes_settings_t emulator;
+    // the blob's own version (FRNES_CHAIN_VERSION) and spare
+    uint8_t version;
+    uint8_t reserved0[3];
+    // the 64 NES colors (RGB565) when emulator.palette_set
+    uint16_t palette[64];
+    // the Game Genie codes to play with (6 or 8 letters, "" for none): only those switched on, none under a movie
+    char cheats[FRNES_CHEATS][9];
+    uint8_t reserved1;
+    // the Dreamcast ports (FRNES_PLUG_* | FRNES_DEVICE_* << FRNES_DEVICE_SHIFT), four players (FRNES_FOUR_SCORE_*)
+    uint8_t plug[FRNES_PADS];
+    uint8_t four_score;
+    // where battery saves go (FRNES_BATTERY_*), the VMU tried first for them and for save states (vmu_save_choose's:
+    // 0 the first with room, else 1 + port * 2 + unit - 1)
+    uint8_t battery_place;
+    uint8_t battery_vmu;
+    uint8_t state_vmu;
+    // an FDS game's flip disk hotkey (FRNES_HOTKEY_*, 0: the right trigger held)
+    uint8_t flip_disk_hotkey;
+    // the sound: 1 off (paced by the timer); its filter and quality (FRNES_SOUND_*)
+    uint8_t sound_off;
+    uint8_t sound_filter;
+    uint8_t sound_quality;
+    // the light gun: the reticle hidden (1), and its calibration (scales in thousandths, offsets in screen pixels;
+    // gun_x_scale 0 for FRNES_GUN_*)
+    uint8_t gun_hide_reticle;
+    uint8_t reserved2[3];
+    int16_t gun_x_scale, gun_x_offset, gun_y_scale, gun_y_offset;
+} frnes_chain_settings_t;
+
+_Static_assert(sizeof(frnes_settings_t) == 80, "frnes_settings_t is the chain blob's start: FrCast's copy too");
+_Static_assert(sizeof(frnes_chain_settings_t) == 264, "frnes_chain_settings_t: FrCast's frontend/abi/frnes_settings.h");
+
+// the light gun's defaults (frontend/options.h's OPTIONS_GUN_*: BLUE's gun on a composite TV)
+#define FRNES_GUN_X_SCALE 1000
+#define FRNES_GUN_X_OFFSET (-125)
+#define FRNES_GUN_Y_SCALE 1000
+#define FRNES_GUN_Y_OFFSET 0
+
 /**
  * The settings frnes_run plays with: frnes_default_settings() until the frontend writes its options here before a
  * game (player builds keep the defaults)
@@ -140,7 +215,6 @@ const uint16_t* frnes_palette(void);
  * The Game Genie codes to play the game with (FRNES_CHEATS of them, 6 or 8 letters, "" for none), or NULL: defined
  * beside frnes_palette(), read once the ROM is loaded (they're applied to the ROM then)
  */
-#define FRNES_CHEATS 3
 const char (*frnes_cheats(void))[9];
 
 /**

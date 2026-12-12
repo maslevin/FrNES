@@ -24,6 +24,13 @@ What the released FrNES binaries are built with.
    - `-fno-omit-frame-pointer` (for `-fomit-frame-pointer`)
 3. Build KOS (`make` in `$KOS_BASE`, including `addons`), then FrNES (`make release`, `make frontend`).
 
+`make chain` builds `chain_build/FRNES.BIN`, the emulator FrCast (the Fr-series menu program, `FRMENU.BIN`) launches:
+`emulator/chain_main.c` in place of the menus. It takes the launch block (`emulator/launch_abi.c`, FrCast's, unchanged)
+and the settings in it (`frnes_chain_settings_t` in `emulator/frnes.h`), plays the game, and execs FrCast back with
+the result, the ROM's CRC32 and the settings as the game left them. `make chain-pc PCDIR=dir` copies `FRNES.BIN` into
+dc-tool-ip's `-m` folder, beside `FRMENU.BIN`. `frnes_chain_settings_t` is shared with FrCast
+(`frontend/abi/frnes_settings.h`, checked by its `tools/abi_check.sh`): change both, and `FRNES_CHAIN_VERSION`, together.
+
 With KOS built as LTO objects, FrNES's link optimizes KOS's per-frame code (interrupts, PVR lists, store queues)
 together with the emulator's and places it in the "kos" hot slot (`tools/hot_kos.txt`).
 

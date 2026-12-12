@@ -21,3 +21,6 @@ tools/assets
 
 # build output of the old test harness target
 /accuracycoin/
+
+# make chain
+chain_build/

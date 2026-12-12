@@ -108,6 +108,12 @@ HOT_DATA_LDFLAGS = -Wl,--defsym=FRNES_HEAP_AT=$(HEAP_AT) -Wl,--defsym=FRNES_RODA
 SRCS = main.c player_main.c frnes_settings.c vmu_save.c save_indicator.c frame_hud.c cartridge.c cpu.c cpu_exact.c ppu.c apu.c apu_synth.c video.c memory.c mapper.c mapper_boards.c fds.c nsf.c game_menu.c 6502_readbyte.c 6502_readword.c 6502_writebyte.c input_recording.c state.c state_hotkeys.c gamegenie.c state_core.c movie.c frame_hud_perf.c mapper_mmc3_sync.c input_ports.c kos_mainline.c
 ASMS = 6502_core.s
 OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) romdisk.o 
+# CHAIN=1 (make chain's build, in chain_build/emu): chain_main.c in place of the player's main, with the launch block
+# (launch_abi.c, FrCast's) and the SD card; no romdisk (FrCast is the menu: chain_main.c)
+ifeq ($(CHAIN),1)
+SRCS := $(filter-out player_main.c,$(SRCS)) chain_main.c launch_abi.c sd_card.c
+OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o)
+endif
 PROJECTNAME = SH4_6502
 ELFFILE = $(PROJECTNAME).elf
 BINFILE = $(PROJECTNAME).bin
@@ -334,6 +340,38 @@ $(RELDIR)/mapper_mmc3_sync.o: mapper_mmc3_sync.c FORCE | prepreldir
 $(RELDIR)/romdisk.o: romdisk.o
 	cp romdisk.o $(RELDIR)/romdisk.o
 
+# (the chain's own files: load-time code, without LTO, out of the emulator's)
+$(RELDIR)/chain_main.o: chain_main.c | prepreldir
+	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+$(RELDIR)/launch_abi.o: launch_abi.c | prepreldir
+	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+$(RELDIR)/sd_card.o: sd_card.c | prepreldir
+	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+# THE CHAIN (FrCast, the Fr-series menu program FRMENU.BIN, is FrNES's menu there: FrCast's docs/joining.md has the
+# hand-off): chain_build/FRNES.BIN, the raw binary FrCast exec's beside itself (/pc, /cd or /sd/FrCast), and FRNES.ELF.
+#   make chain                    the emulator, release's build with chain_main.c (frnes.h's frnes_chain_settings_t)
+#   make chain-pc PCDIR=dir       FRNES.BIN copied into dc-tool-ip -m's folder, beside FrCast's FRMENU.BIN
+CHDIR = chain_build
+chain: $(CHDIR)/FRNES.BIN
+
+chain-emu: FORCE
+	$(MAKE) CHAIN=1 RELDIR=$(CHDIR)/emu release
+
+$(CHDIR)/FRNES.ELF: chain-emu
+	cp $(CHDIR)/emu/$(ELFFILE) $@
+
+$(CHDIR)/FRNES.BIN: $(CHDIR)/FRNES.ELF
+	$(KOS_OBJCOPY) -R .stack -O binary $< $@
+
+chain-pc: chain
+	@[ -n "$(PCDIR)" ] || { echo "make chain-pc PCDIR=dir (dc-tool-ip -m's folder)"; exit 1; }
+	cp $(CHDIR)/FRNES.BIN $(PCDIR)/
+
+.PHONY: chain chain-emu chain-pc
+
 FORCE:
 
 # the hot code's slots (committed; regenerated when the table or the per-frame list changes)
@@ -481,5 +519,5 @@ cdi-image: | prepcdidir
 
 clean:
 	# (iso/ keeps what you put on the disc: FrNES/art, your ROMs; only its 1ST_READ.BIN goes)
-	rm -rf debug release cdi $(ISOBIN) $(FEDIR) romdisk.*
+	rm -rf debug release cdi $(ISOBIN) $(FEDIR) $(CHDIR) romdisk.*
 
