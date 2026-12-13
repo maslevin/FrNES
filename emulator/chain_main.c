@@ -27,6 +27,7 @@
 #include "cartridge.h"
 #include "sd_card.h"
 #include "launch_abi.h"
+#include "zip.h"
 
 // (the VMUs: battery saves and save states, as the menus' build)
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_VMU);
@@ -249,7 +250,14 @@ int main(int argc, char** argv) {
     int before_count = 0;
     char* before = record ? frm_list(record, &before_count) : NULL;
     currentCRC32 = 0;
-    int result = frnes_run_movie(block -> path, movie, record);
+    // (a file bigger than the heap holds twice, as zip.c's ZIP_GAME_MAX: refused here, before the loader's malloc of
+    // the whole file fails; a zip's entry is checked in zip.c)
+    struct stat file_stat;
+    int too_big = !zip_is(block -> path) && (fs_stat(block -> path, &file_stat, 0) == 0) && (file_stat.st_size > ZIP_GAME_MAX);
+    if (too_big) {
+        printf("FrNES emulator: [%s] is %li bytes, %u at most\n", block -> path, (long)file_stat.st_size, ZIP_GAME_MAX);
+    }
+    int result = too_big ? -1 : frnes_run_movie(block -> path, movie, record);
     if (result != 0) {
         printf("FrNES emulator: unable to start [%s]\n", block -> path);
     }
@@ -269,6 +277,8 @@ int main(int argc, char** argv) {
     block -> content_id = (result == 0) ? currentCRC32 : 0;
     if (recorded) {
         snprintf(block -> message, sizeof(block -> message), "%.127s", recorded);
+    } else if (too_big) {
+        snprintf(block -> message, sizeof(block -> message), "The game is too big for FrNES (6 MB at most).");
     } else if (result != 0) {
         snprintf(block -> message, sizeof(block -> message), "The game couldn't be started.");
     } else {
