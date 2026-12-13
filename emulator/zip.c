@@ -13,8 +13,12 @@
 #include "zip.h"
 
 #define DIRECTORY_MAX (64 * 1024)
-// (no NES game is near this: a bad directory can't ask for all of RAM)
-#define ENTRY_MAX (8 * 1024 * 1024)
+// the largest game a 16 MB console holds: loading needs about 160 kB and the game twice (the file, then the ROM and
+// CHR copies cartridge.c makes; a zip's packed data is gone by then), and the heap has 14.1 MB (_end 0x8c1cd8f0 to the
+// kernel stack). Measured on BLUE 2026-12-12 with StarTropics 2 (512 kB, zipped 288 kB): 157 kB before the load, 1.22 MB
+// at its end, 783 kB used while playing. 6 MB leaves 1.4 MB at the load's peak, and room for a VMU save's bzip2 (4.4 MB)
+// while playing. (The same game unzipped needs the same: FrCast's zip_size_max stays 0 for FrNES)
+#define ENTRY_MAX (6 * 1024 * 1024)
 
 static uint32_t le16(const uint8_t* p) {
     return p[0] | (p[1] << 8);
@@ -102,7 +106,11 @@ uint8_t* zip_load(const char* path, uint32_t* size) {
     uint32_t method = le16(found + 10), crc = le32(found + 16), compressed = le32(found + 20);
     uint32_t inflated = le32(found + 24), local_offset = le32(found + 42);
     uint8_t local[30];
-    if ((inflated == 0) || (inflated > ENTRY_MAX) || (compressed > ENTRY_MAX) ||
+    if ((inflated > ENTRY_MAX) || (compressed > ENTRY_MAX)) {
+        printf(" ...zip entry too big (%lu bytes, %u at most)\n", (unsigned long)inflated, ENTRY_MAX);
+        goto fail;
+    }
+    if ((inflated == 0) ||
         !read_at(handle, local_offset, local, sizeof(local)) || memcmp(local, "PK\3\4", 4)) {
         goto fail;
     }
