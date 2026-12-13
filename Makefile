@@ -111,8 +111,10 @@ OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) romdisk.o
 # CHAIN=1 (make chain's build, in chain_build/emu): chain_main.c in place of the player's main, with the launch block
 # (launch_abi.c, FrCast's) and the SD card; no romdisk (FrCast is the menu: chain_main.c)
 ifeq ($(CHAIN),1)
-SRCS := $(filter-out player_main.c,$(SRCS)) chain_main.c launch_abi.c sd_card.c
+# (and zipped games, zip.c: cartridge.c reads them when FRNES_ZIP is defined)
+SRCS := $(filter-out player_main.c,$(SRCS)) chain_main.c launch_abi.c sd_card.c zip.c
 OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o)
+override KOS_CFLAGS += -DFRNES_ZIP
 endif
 PROJECTNAME = SH4_6502
 ELFFILE = $(PROJECTNAME).elf
@@ -349,6 +351,9 @@ $(RELDIR)/launch_abi.o: launch_abi.c | prepreldir
 
 $(RELDIR)/sd_card.o: sd_card.c | prepreldir
 	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+$(RELDIR)/zip.o: zip.c | prepreldir
+	$(KOS_CC) -c $(KOS_CFLAGS) $(MOVIE_ZLIB_INCLUDE) $(KOS_LDFLAGS) -fno-lto -o $@ $<
 
 # THE CHAIN (FrCast, the Fr-series menu program FRMENU.BIN, is FrNES's menu there: FrCast's docs/joining.md has the
 # hand-off): chain_build/FRNES.BIN, the raw binary FrCast exec's beside itself (/pc, /cd or /sd/FrCast), and FRNES.ELF.

@@ -30,6 +30,11 @@ and the settings in it (`frnes_chain_settings_t` in `emulator/frnes.h`), plays t
 the result, the ROM's CRC32 and the settings as the game left them. `make chain-pc PCDIR=dir` copies `FRNES.BIN` into
 dc-tool-ip's `-m` folder, beside `FRMENU.BIN`. `frnes_chain_settings_t` is shared with FrCast
 (`frontend/abi/frnes_settings.h`, checked by its `tools/abi_check.sh`): change both, and `FRNES_CHAIN_VERSION`, together.
+The chain build also plays zipped games (`emulator/zip.c`, with `FRNES_ZIP` defined only there, so the release build
+is unchanged): when FrCast hands a `.zip`, the first entry with a game's extension (`.nes`, `.fds`, `.unf`, `.unif`,
+`.nsf`; stored or deflated, in a folder or not) is inflated and loaded as the file would be. The ROM CRC32, and with it
+saves, states and movies, are the same as for the unzipped file, and an FDS disk's writes are saved as they always
+are, never into the zip.
 
 With KOS built as LTO objects, FrNES's link optimizes KOS's per-frame code (interrupts, PVR lists, store queues)
 together with the emulator's and places it in the "kos" hot slot (`tools/hot_kos.txt`).

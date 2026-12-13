@@ -5,6 +5,9 @@
 #include "input_recording.h"
 #include "mapper.h"
 #include "fds.h"
+#ifdef FRNES_ZIP
+#include "zip.h"
+#endif
 
 uint8_t* ROM;
 uint8_t* VROM;
@@ -58,9 +61,20 @@ int load_nes_file (const char *filepath) {
     VROM = NULL;
     cartridge_VRAM = NULL;
 
+    struct stat file_stat;
+#ifdef FRNES_ZIP
+    // (the chain build: a .zip from FrCast, its game inflated and read as the file would be, zip.c)
+    if (zip_is(filepath)) {
+        uint32_t size;
+        ROM_Buffer = zip_load(filepath, &size);
+        if (ROM_Buffer == NULL) {
+            return -1;
+        }
+        file_stat.st_size = size;
+    } else {
+#endif
     printf("load_nes_file - getting file size\n");
 
-    struct stat file_stat;
     if (fs_stat(filepath, &file_stat, 0) == -1) {
         printf(" ...ERROR: unable to retrieve file status\n");
         return -1;
@@ -85,6 +99,9 @@ int load_nes_file (const char *filepath) {
         return -1;
     }
     fs_close(fd);
+#ifdef FRNES_ZIP
+    }
+#endif
 
 	// (a Famicom Disk System image becomes a mapper 20 cartridge, see fds.c, and an NSF tune one of the NSF board,
 	// nsf.c: cartridge_convert, mapper_boards.c, out of the link time optimized code this is inlined into)
