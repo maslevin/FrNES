@@ -79,6 +79,8 @@ static pvr_init_params_t menu_pvr_params = {
 
 static void pvr_setup() {
 	pvr_init(&menu_pvr_params);
+	// (KOS's RGB565 modes dither the frame buffer: off as in a game, video.c, which left it off for the menus after one)
+	vid_set_dithering(false);
 	pvr_set_bg_color(0, 0, 0);
 }
 
