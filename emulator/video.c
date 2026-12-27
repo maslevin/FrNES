@@ -156,8 +156,8 @@ static void video_force_vga() {
     vid_border_color(0, 0, 0);
     mode -> flags &= ~VID_INTERLACE;
     PVR_SET(PVR_FB_CFG_1, (mode -> pm << 2) | (1 << 23));
-    // (RGB565 with dither)
-    PVR_SET(PVR_FB_CFG_2, 1 | 8);
+    // (RGB565 without dither)
+    PVR_SET(PVR_FB_CFG_2, 1);
     PVR_SET(PVR_RENDER_MODULO, (mode -> width * 2) / 8);
     PVR_SET(PVR_FB_SIZE, (((mode -> width * 2) / 4) - 1) | (1 << 20) | ((mode -> height - 1) << 10));
     PVR_SET(PVR_VPOS_IRQ, (mode -> scanint1 << 16) | (mode -> scanint2 << 1));
@@ -201,6 +201,8 @@ int video_init() {
         pvr_params.opb_sizes[PVR_LIST_TR_POLY] = PVR_BINSIZE_16;
     }
     pvr_init(&pvr_params);
+    // (KOS's RGB565 modes dither the frame buffer: the NES's flat colors would get a pattern)
+    vid_set_dithering(false);
     pvr_set_bg_color(0.0f, 0.0f, 0.0f);
 
     printf(" ...allocating %u textures (%u bytes)\n", NUM_VIDEO_FRAMES, (unsigned)(NUM_VIDEO_FRAMES * sizeof(vq_texture_t)));
