@@ -17,7 +17,28 @@
 #include "input.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <zlib.h>
+
+// why the last movie was refused (movie_bk2_why)
+static char bk2_why[96] FRNES_COLD_BSS;
+
+static FRNES_COLD_TEXT __attribute__((format(printf, 1, 2))) void bk2_refuse(const char* format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(bk2_why, sizeof(bk2_why), format, arguments);
+    va_end(arguments);
+    printf("MOVIE .bk2: %s\n", bk2_why);
+}
+
+FRNES_COLD_TEXT uint32_t movie_bk2_rom_crc32(const uint8_t* rom, uint32_t size) {
+    uint32_t skip = ((size > 16) && (memcmp(rom, "NES\x1a", 4) == 0)) ? 16 : 0;
+    return input_recording_crc32(rom + skip, size - skip);
+}
+
+FRNES_COLD_TEXT const char* movie_bk2_why(void) {
+    return bk2_why[0] ? bk2_why : "it couldn't be read";
+}
 
 typedef struct {
     const uint8_t* data;
@@ -80,7 +101,7 @@ static FRNES_COLD_TEXT uint8_t* zip_member(const bk2_blob_t* zip, const char* na
         }
         uint8_t* out = malloc(size + 1);
         if (out == NULL) {
-            printf("MOVIE .bk2: out of memory for %lu bytes\n", (unsigned long)size);
+            bk2_refuse("out of memory for %lu bytes", (unsigned long)size);
             return NULL;
         }
         if (method == 0) {
@@ -163,7 +184,7 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     game_name[0] = 0;
     file_t file = fs_open(path, O_RDONLY);
     if (file == -1) {
-        printf("MOVIE .bk2: unable to open [%s]\n", path);
+        bk2_refuse("unable to open [%s]", path);
         return -1;
     }
     uint32_t size = fs_total(file);
@@ -171,7 +192,7 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     int ok = data && (fs_read(file, data, size) == (ssize_t)size);
     fs_close(file);
     if (!ok) {
-        printf("MOVIE .bk2: unable to read [%s]\n", path);
+        bk2_refuse("unable to read [%s]", path);
         free(data);
         return -1;
     }
@@ -197,29 +218,29 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     int result = -1;
     char value[96];
     if ((header == NULL) || (log == NULL)) {
-        printf("MOVIE .bk2: [%s] has no Header.txt / Input Log.txt\n", path);
+        bk2_refuse("[%s] has no Header.txt / Input Log.txt", path);
         goto done;
     }
     header_value(header, "Core", value, sizeof(value));
     if (strcmp(value, "NesHawk") != 0) {
-        printf("MOVIE .bk2: core %s (only NesHawk movies play)\n", value);
+        bk2_refuse("core %s (only NesHawk movies play)", value);
         goto done;
     }
     if ((header_value(header, "Platform", value, sizeof(value)) == 0) && (strcmp(value, "NES") != 0)) {
-        printf("MOVIE .bk2: platform %s\n", value);
+        bk2_refuse("platform %s", value);
         goto done;
     }
     header_value(header, "SHA1", sha1, sha1_size);
     header_value(header, "GameName", game_name, game_name_size);
     json_value(sync, "RegionOverride", value, sizeof(value));
     if (value[0] && (strcmp(value, "0") != 0) && (strcmp(value, "null") != 0)) {
-        printf("MOVIE .bk2: RegionOverride %s (only NTSC)\n", value);
+        bk2_refuse("RegionOverride %s (only NTSC)", value);
         goto done;
     }
     json_value(sync, "InitialWRamStatePattern", value, sizeof(value));
     // (none: missing, null or an empty list, as bk2_import.py takes it; BizHawk 2.9 writes "[]")
     if (value[0] && (strcmp(value, "null") != 0) && (strcmp(value, "[]") != 0)) {
-        printf("MOVIE .bk2: InitialWRamStatePattern %s isn't supported yet\n", value);
+        bk2_refuse("InitialWRamStatePattern %s isn't supported yet", value);
         goto done;
     }
     // the ports: a pad, nothing (the right one), the Four Score (both: players 1 and 3 on the left, 2 and 4 on the
@@ -231,7 +252,7 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     } else if (strcmp(value, "FourScore") == 0) {
         four_score = 1;
     } else if (value[0] && (strcmp(value, "ControllerNES") != 0)) {
-        printf("MOVIE .bk2: NesLeftPort %s isn't supported\n", value);
+        bk2_refuse("NesLeftPort %s isn't supported", value);
         goto done;
     }
     json_value(sync, "NesRightPort", value, sizeof(value));
@@ -240,16 +261,16 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     } else if (strcmp(value, "FourScore") == 0) {
         four_score |= 2;
     } else if (value[0] && (strcmp(value, "ControllerNES") != 0) && (strcmp(value, "UnpluggedNES") != 0)) {
-        printf("MOVIE .bk2: NesRightPort %s isn't supported\n", value);
+        bk2_refuse("NesRightPort %s isn't supported", value);
         goto done;
     }
     if ((four_score != 0) && (four_score != 3)) {
-        printf("MOVIE .bk2: the Four Score on one port only isn't supported\n");
+        bk2_refuse("the Four Score on one port only isn't supported");
         goto done;
     }
     json_value(sync, "Famicom", value, sizeof(value));
     if (strcmp(value, "true") == 0) {
-        printf("MOVIE .bk2: Famicom controls aren't supported\n");
+        bk2_refuse("Famicom controls aren't supported");
         goto done;
     }
 
@@ -264,7 +285,7 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
     uint32_t columns = 0;
     const char* key = strstr(log, "LogKey:");
     if (key == NULL) {
-        printf("MOVIE .bk2: no LogKey\n");
+        bk2_refuse("no LogKey");
         goto done;
     }
     key += 7;
@@ -385,7 +406,7 @@ static FRNES_COLD_TEXT int movie_bk2_load(input_recording_t* recording, const ch
             console_pressed = 0;
         }
         if (console_pressed) {
-            printf("MOVIE .bk2: Power pressed at frame %lu (not supported)\n", (unsigned long)recording -> header.num_frames);
+            bk2_refuse("Power pressed at frame %lu (not supported)", (unsigned long)recording -> header.num_frames);
             input_recording_free(recording);
             goto done;
         }
@@ -429,6 +450,7 @@ done:
 FRNES_COLD_TEXT int movie_bk2_to_frm(const char* bk2_path, uint32_t rom_crc32, const char* frm_path, char* sha1, uint32_t sha1_size) {
     input_recording_t recording;
     char game_name[64];
+    bk2_why[0] = '\0';
     if (movie_bk2_load(&recording, bk2_path, rom_crc32, sha1, sha1_size, game_name, sizeof(game_name)) != 0) {
         return -1;
     }

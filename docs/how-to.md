@@ -11,9 +11,10 @@ FrNES doesn't include any games. You need your own ROMs, and for Famicom Disk Sy
 
 ## What FrNES reads
 
-- **Games**: `.nes` (iNES and NES 2.0), `.unf` / `.unif`, `.fds` (Famicom Disk System) and `.nsf` (music), as they are or
+- **Games**: `.nes` (iNES and NES 2.0), `.fds` (Famicom Disk System) and `.nsf` (music), as they are or
   one to a zip, up to 6 MB. They can be in any folder.
-- **Movies**: FrNES's own, `.frm`.
+- **Movies**: FrNES's own, `.frm`, and BizHawk's, `.bk2` (NTSC movies made with the NesHawk core, with standard
+  controllers, the Four Score or the Zapper).
 - **The FDS BIOS**, `disksys.rom`, is looked for at `/sd/FrNES/disksys.rom` first, then `/cd/FrNES/disksys.rom`, then
   `/cd/disksys.rom`.
 - **Your own Game Genie lists** go beside the game (`Game.cheats` next to `Game.nes`) or in `/sd/FrNES/cheats`.

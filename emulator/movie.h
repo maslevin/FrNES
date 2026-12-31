@@ -86,18 +86,22 @@ extern void (*autosave_file_sync)(void);
 void movie_close(movie_t* movie);
 
 /*
- * The frontend's side (the emulator only ever opens .frm):
+ * The menus' side (frnes_run_movie only ever opens .frm; FrCast finds the game, chain_main.c converts a .bk2):
  *   - a .frm: frnes_run_movie(rom, movie, NULL), the ROM the one whose CRC32 the .frm's header has (rom_info.c shows it)
  *   - a BizHawk .bk2 (or TASVideos' .zip around one): movie_bk2_to_frm(bk2, 0, NULL, sha1) for the SHA1 of the ROM it
- *     was made with (of the file without its iNES header), which the frontend matches against its ROMs; then
+ *     was made with (of the file without its iNES header), which the menu matches against its ROMs; then
  *     movie_bk2_to_frm(bk2, that ROM's CRC32, a .frm path, sha1) and frnes_run_movie(rom, that .frm, NULL). The .frm
  *     can go to /ram (KOS's RAM disk)
  *   - recording: frnes_run_movie(rom, NULL, directory), a new <CRC32>_<n>.frm in it (the SD card's FrNES/movies)
  * frnes_run_movie returns when the game is left (A+B+X+Y+Start, the game menu's Exit) or the movie has run out.
  */
-// movie_bk2.c (linked in the frontend builds only: it brings zlib's inflate): a .bk2 into a .frm for the ROM with this
+// movie_bk2.c (linked in the chain build only: it needs zlib's inflate): a .bk2 into a .frm for the ROM with this
 // CRC32, and the ROM the movie was made with (Header.txt's SHA1) into 'sha1'; with frm_path NULL only the SHA1 (to find
 // the ROM first); 0 when the movie can be played
 int movie_bk2_to_frm(const char* bk2_path, uint32_t rom_crc32, const char* frm_path, char* sha1, uint32_t sha1_size);
+// why it couldn't be, a few words
+const char* movie_bk2_why(void);
+// that CRC32, of a game's file in memory (without its iNES header, as cartridge.c's currentCRC32)
+uint32_t movie_bk2_rom_crc32(const uint8_t* rom, uint32_t size);
 
 #endif

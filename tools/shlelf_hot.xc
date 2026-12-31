@@ -36,7 +36,7 @@ SECTIONS
     *libc.a:libc_a-memcpy.o(.text .text.*)
     *libc.a:libc_a-memset.o(.text .text.*)
     *libkallisti.a:entry.o(.text .text.*)
-    EXCLUDE_FILE(*mapper_boards.o *input_ports.o *nsf.o *game_menu.o *state_core.o *frame_hud_perf.o *fds.o *frontend/*.o) *(.text .stub .text.[!~]* .gnu.linkonce.t.*)
+    EXCLUDE_FILE(*mapper_boards.o *input_ports.o *nsf.o *game_menu.o *state_core.o *frame_hud_perf.o *fds.o *last/*.o) *(.text .stub .text.[!~]* .gnu.linkonce.t.*)
     /* FrNES: after all the library code, the code that changes size most and runs least: the boards (mapper.c's
        FRNES_BOARD_TEXT, fds.c whole: not LTO, so a file pattern finds it) and the cold code (FRNES_COLD_TEXT). A
        board growing or a new one then moves no library or emulator code that runs every frame (KOS is LTO'd with the
@@ -49,9 +49,9 @@ SECTIONS
     *(.text.~frnes_cold)
     /* FrNES: the frame display's code (frame_hud.c) after it: the cold functions keep their places as it changes */
     *(.text.~frnes_cold_hud)
-    /* FrNES: the frontend's (make frontend, frontend/*.o, built without LTO) last, so that it doesn't move anything
-       of the emulator's or KOS's */
-    *frontend/*.o(.text .stub .text.*)
+    /* FrNES: load-time code built without LTO (last/*.o: the .bk2 movies', Makefile) last, so that it doesn't move
+       anything of the emulator's or KOS's */
+    *last/*.o(.text .stub .text.*)
     /* .gnu.warning sections are handled specially by elf32.em.  */
     *(.gnu.warning)
   } =0
@@ -180,8 +180,8 @@ SECTIONS
     *(.rodata.vrc7_patches .rodata.vrc7_patches.lto_priv.*)
     *(.rodata.apu_frame_step_type .rodata.apu_frame_step_type.lto_priv.*)
     *(.rodata.apu_frame_steps .rodata.apu_frame_steps.lto_priv.*)
-    *(EXCLUDE_FILE(*frontend/*.o) .rodata EXCLUDE_FILE(*frontend/*.o) .rodata.* .gnu.linkonce.r.*)
-    *frontend/*.o(.rodata .rodata.*)
+    *(EXCLUDE_FILE(*last/*.o) .rodata EXCLUDE_FILE(*last/*.o) .rodata.* .gnu.linkonce.r.*)
+    *last/*.o(.rodata .rodata.*)
     /* FrNES: the tables read at ROM load only (FRNES_COLD_RODATA, memory.h) last, so they move no other table */
     *(.frnes_cold_rodata)
     . = ALIGN(4);
@@ -329,8 +329,8 @@ SECTIONS
   }
   .data           :
   {
-    *(EXCLUDE_FILE(*frontend/*.o) .data EXCLUDE_FILE(*frontend/*.o) .data.* .gnu.linkonce.d.*)
-    *frontend/*.o(.data .data.*)
+    *(EXCLUDE_FILE(*last/*.o) .data EXCLUDE_FILE(*last/*.o) .data.* .gnu.linkonce.d.*)
+    *last/*.o(.data .data.*)
     SORT(CONSTRUCTORS)
   }
   .data1          : { *(.data1) }
@@ -368,9 +368,9 @@ SECTIONS
       the build flavour's tools/bss_order/*.ld into the build directory, on the link's -L path), then the others: new
       variables come after the pinned ones */
    INCLUDE bss_order.ld
-   *(EXCLUDE_FILE(*frontend/*.o) .bss EXCLUDE_FILE(*frontend/*.o) .bss.[!~]* .gnu.linkonce.b.*)
-   /* (the frontend's after the emulator's) */
-   *frontend/*.o(.bss .bss.*)
+   *(EXCLUDE_FILE(*last/*.o) .bss EXCLUDE_FILE(*last/*.o) .bss.[!~]* .gnu.linkonce.b.*)
+   /* (last/*.o's after the emulator's) */
+   *last/*.o(.bss .bss.*)
    *(COMMON)
    *(.bss.~frnes_cold)
    /* FrNES: the frame display's state (frame_hud.c), after it: the emulator's cold variables keep their places */

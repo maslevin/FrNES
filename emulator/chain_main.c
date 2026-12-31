@@ -220,6 +220,46 @@ static void failure_reason(const char* path, char* message, size_t size) {
     }
 }
 
+// a BizHawk movie (.bk2) as the .frm frnes_run_movie plays, on KOS's RAM disk (gone when the menu is
+// exec'd: no fs_unlink, which would be new to the LTO link, see the Makefile's movie_bk2.o), for the game at rom_path (its
+// file read here for the CRC32 the .frm names, and let go before the game loads): 0, or -1 and why
+#define MOVIE_FRM_TEMP "/ram/movie.frm"
+static int is_bk2(const char* path) {
+    const char* extension = strrchr(path, '.');
+    return extension && !strcasecmp(extension, ".bk2");
+}
+
+static int bk2_convert(const char* bk2, const char* rom_path, char* message, size_t size) {
+    uint8_t* rom = NULL;
+    uint32_t rom_size = 0;
+    if (zip_is(rom_path)) {
+        rom = zip_load(rom_path, &rom_size);
+    } else {
+        file_t f = fs_open(rom_path, O_RDONLY);
+        if (f != FILEHND_INVALID) {
+            rom_size = fs_total(f);
+            rom = malloc(rom_size ? rom_size : 1);
+            if (rom && (fs_read(f, rom, rom_size) != (ssize_t)rom_size)) {
+                free(rom);
+                rom = NULL;
+            }
+            fs_close(f);
+        }
+    }
+    if (rom == NULL) {
+        snprintf(message, size, "The game couldn't be read.");
+        return -1;
+    }
+    uint32_t crc = movie_bk2_rom_crc32(rom, rom_size);
+    free(rom);
+    char sha1[48];
+    if (movie_bk2_to_frm(bk2, crc, MOVIE_FRM_TEMP, sha1, sizeof(sha1)) != 0) {
+        snprintf(message, size, "The movie can't be played: %s.", movie_bk2_why());
+        return -1;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
@@ -286,12 +326,16 @@ int main(int argc, char** argv) {
     if (too_big) {
         printf("FrNES emulator: [%s] is %li bytes, %u at most\n", block -> path, (long)file_stat.st_size, ZIP_GAME_MAX);
     }
-    int result = too_big ? -1 : frnes_run_movie(block -> path, movie, record);
+    char failure[LAUNCH_MESSAGE_LENGTH] = "";
+    int bk2 = movie && !too_big && is_bk2(movie);
+    int unplayable = bk2 && (bk2_convert(movie, block -> path, failure, sizeof(failure)) != 0);
+    int result = (too_big || unplayable) ? -1 : frnes_run_movie(block -> path, bk2 ? MOVIE_FRM_TEMP : movie, record);
     if (result != 0) {
         printf("FrNES emulator: unable to start [%s]\n", block -> path);
     }
-    char failure[LAUNCH_MESSAGE_LENGTH] = "";
-    if ((result != 0) && !too_big) {
+    if (unplayable) {
+        printf("FrNES emulator: %s\n", failure);
+    } else if ((result != 0) && !too_big) {
         failure_reason(block -> path, failure, sizeof(failure));
         printf("FrNES emulator: %s\n", failure);
     }

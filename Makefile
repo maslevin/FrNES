@@ -111,9 +111,9 @@ OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) romdisk.o
 # CHAIN=1 (make chain's build, in chain_build/emu): chain_main.c in place of the player's main, with the launch block
 # (launch_abi.c, FrCast's) and the SD card; no romdisk (FrCast is the menu: chain_main.c)
 ifeq ($(CHAIN),1)
-# (and zipped games, zip.c: cartridge.c reads them when FRNES_ZIP is defined)
+# (and zipped games, zip.c: cartridge.c reads them when FRNES_ZIP is defined; BizHawk's movies, movie_bk2.c)
 SRCS := $(filter-out player_main.c,$(SRCS)) chain_main.c launch_abi.c sd_card.c zip.c
-OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o)
+OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) last/movie_bk2.o
 override KOS_CFLAGS += -DFRNES_ZIP
 endif
 PROJECTNAME = SH4_6502
@@ -136,8 +136,8 @@ RELOBJS = $(addprefix $(RELDIR)/, $(OBJS))
 #   RECORD=1                  record the controller from power on, saved to /pc/recordings/ (see main.c)
 #   PLAYBACK=/pc/recordings/x.frm   replay a recording instead of reading the controller
 REL_FLAGS =
-# the chain build's zipped games (zip.c) inflate with KOS's zlib port (its header isn't in kos-ports/include). movie_bk2.c
-# (BizHawk's .bk2 to .frm: 1.0.0's menus used it) needs it too, and is in no build now
+# the chain build's zipped games (zip.c) and .bk2 movies (movie_bk2.c) inflate with KOS's zlib port (its header isn't in
+# kos-ports/include)
 MOVIE_ZLIB_INCLUDE = -I$(or $(KOS_PORTS),$(KOS_BASE)/../kos-ports)/zlib/inst/include
 # the player builds' synthesizer frame out of line (apu_synth.c's apu_synth_frame)
 REL_FLAGS += -DFRNES_SYNTH_OUTLINE
@@ -353,6 +353,17 @@ $(RELDIR)/sd_card.o: sd_card.c | prepreldir
 
 $(RELDIR)/zip.o: zip.c | prepreldir
 	$(KOS_CC) -c $(KOS_CFLAGS) $(MOVIE_ZLIB_INCLUDE) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+# (with its own copy of input_recording.c, only movie_bk2_* seen from outside: calls into the emulator's would make them
+# visible to the LTO link, which then compiled hot code differently (timer_cpu_run, mmc1_write, the boards). In last/,
+# its cold sections renamed, for tools/shlelf_hot.xc to place it after everything else: no emulator code moves)
+$(RELDIR)/last/movie_bk2.o: movie_bk2.c input_recording.c | prepreldir
+	@mkdir -p $(dir $@)
+	$(KOS_CC) -c $(KOS_CFLAGS) $(MOVIE_ZLIB_INCLUDE) $(KOS_LDFLAGS) -fno-lto -o $(RELDIR)/movie_bk2_only.o $<
+	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $(RELDIR)/movie_bk2_recording.o $(word 2,$^)
+	$(KOS_CC_BASE)/bin/$(KOS_CC_PREFIX)-ld -EL -r -o $@ $(RELDIR)/movie_bk2_only.o $(RELDIR)/movie_bk2_recording.o
+	$(KOS_OBJCOPY) --wildcard --keep-global-symbol='_movie_bk2_*' \
+		--rename-section '.text.~frnes_cold=.text.last' --rename-section '.bss.~frnes_cold=.bss.last' $@
 
 # THE CHAIN (FrCast, the Fr-series menu program FRMENU.BIN, is FrNES's menu there: FrCast's docs/joining.md has the
 # hand-off): chain_build/FRNES.BIN, the raw binary FrCast exec's beside itself (/pc, /cd or /sd/FrCast), and FRNES.ELF.

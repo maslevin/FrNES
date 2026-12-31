@@ -19,10 +19,10 @@ ends. FrNES has no front menus of its own since 1.1.0; the menu that opens durin
 ## New in 1.1.0
 
 - FrCast is the menu, in place of FrNES's own. Battery saves, save states and `.frm` movies from 1.0.0 are kept where
-  they were. FrNES 1.0.0's options file on the VMU isn't read: set your options once in FrCast.
+  they were, and FrCast starts with your FrNES 1.0.0 options (Game Genie codes aside) until it has its own.
 - Zipped games
 - The Dreamcast's dithering is off: flat colors are flat
-- BizHawk (`.bk2`) movies, which 1.0.0's menus played, aren't played in this version
+- A game or movie that can't be played says why
 
 ## Accuracy
 
@@ -44,7 +44,7 @@ The picture is the emulator's own frame, read back from the console.
 - The Arkanoid (Vaus) paddle, played with the DC mouse or a controller
 - Battery saves and save states, on a VMU or an SD card
 - Game Genie codes, typed in or chosen from the official code books' lists
-- Movies: recording to an SD card, and playing them back (.frm)
+- Movies: recording to an SD card, and playing FrNES (.frm) and BizHawk (.bk2, NesHawk core) movies
 - Zipped games (one game to a zip)
 - An in-game menu: save states, cheats, reset, the picture mode and smoothing
 - Turbo buttons, and remappable controls for each port
