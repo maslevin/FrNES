@@ -1,18 +1,28 @@
-# FrNES 1.0.0
+# FrNES 1.1.0
 
-![FrNES 1.0.0](frontend/assets/art/frnes_logo.png)
+![FrNES](docs/images/frnes_logo.png)
 
 by [Matt Slevinsky](https://github.com/maslevin)
 
-FrNES is an NES emulator for the Sega Dreamcast console. Version 1.0.0 is a complete rewrite: a cycle-accurate NES
+FrNES is an NES emulator for the Sega Dreamcast console. Since version 1.0.0 it's a complete rewrite: a cycle-accurate NES
 (the 6502 CPU core written in SH4 assembly, with a C core beside it for testing), running at full speed, 60 frames a
 second with no frame skipping, and sound at 44.1 kHz.
 
 FrNES doesn't include any games: you need your own ROMs, and for Famicom Disk System games your own FDS BIOS
 (`disksys.rom`).
 
-[docs/how-to.md](docs/how-to.md) shows how to run it on a Dreamcast: from a burned CD-R or an ODE with your games on an
-SD card, from a disc image of your own with your games on it, or loaded through dcload.
+**FrNES is played from [FrCast](https://github.com/maslevin/FrCast)**, the menu program it shares with the other Fr
+emulators. FrCast has the game browser and FrNES's settings, starts `FRNES.BIN` for a game, and comes back when the game
+ends. FrNES has no front menus of its own since 1.1.0; the menu that opens during a game is still FrNES's.
+[docs/how-to.md](docs/how-to.md) has what's particular to FrNES: its files, its folders and its keys.
+
+## New in 1.1.0
+
+- FrCast is the menu, in place of FrNES's own. Battery saves, save states and `.frm` movies from 1.0.0 are kept where
+  they were. FrNES 1.0.0's options file on the VMU isn't read: set your options once in FrCast.
+- Zipped games
+- The Dreamcast's dithering is off: flat colors are flat
+- BizHawk (`.bk2`) movies, which 1.0.0's menus played, aren't played in this version
 
 ## Accuracy
 
@@ -34,21 +44,22 @@ The picture is the emulator's own frame, read back from the console.
 - The Arkanoid (Vaus) paddle, played with the DC mouse or a controller
 - Battery saves and save states, on a VMU or an SD card
 - Game Genie codes, typed in or chosen from the official code books' lists
-- Movies: recording to an SD card, and playing FrNES (.frm) and BizHawk (.bk2) movies
+- Movies: recording to an SD card, and playing them back (.frm)
+- Zipped games (one game to a zip)
 - An in-game menu: save states, cheats, reset, the picture mode and smoothing
 - Turbo buttons, and remappable controls for each port
 - Picture modes (full screen, exact 2x, 8:7) and bilinear smoothing
-- Box art and manuals for your games ([docs/box-art-and-manuals.md](docs/box-art-and-manuals.md))
+- Box art and manuals for your games, in FrCast ([docs/box-art-and-manuals.md](docs/box-art-and-manuals.md))
 - An SD card adapter for games, saves and movies
 
 ## Building
 
 FrNES builds against mainline KallistiOS: see [docs/building.md](docs/building.md) for the KallistiOS version, the
-patches in `tools/patches/` and the two recipes. `make frontend` builds FrNES with its menus, `make cdi` a bootable
-disc image, `make release` (and `make cdi-player`) the stand-alone player, and `make debug` a debug build of it.
+patches in `tools/patches/` and the two recipes. `make chain` builds `chain_build/FRNES.BIN`, the program FrCast starts;
+`make release` (and `make cdi-player`) the stand-alone player, which plays one built-in game with no menus, for testing;
+and `make debug` a debug build of it.
 
-The emulator's sources are in `emulator/`, the menus in `frontend/`, and the build and layout tools in `tools/`; `make`
-runs from the root.
+The emulator's sources are in `emulator/`, and the build and layout tools in `tools/`; `make` runs from the root.
 
 ## History
 
@@ -65,7 +76,7 @@ Through 2026 it grew to support nearly every board, the FDS, the Vs. System, the
 
 ![My Dreamcast Cluster](docs/images/my_dreamcasts.jpeg)
 
-Betas went out to a few testers from late October 2026, and in November 2026 FrNES moved to mainline KallistiOS for the 1.0.0 release.
+Betas went out to a few testers from late October 2026, and in November 2026 FrNES moved to mainline KallistiOS for the 1.0.0 release. In January 2027 version 1.1.0 moved its menus to FrCast.
 
 ## License
 
@@ -96,9 +107,6 @@ licences: see [docs/third-party-licenses.md](docs/third-party-licenses.md).
   generated: boards, mirroring, battery and PRG RAM sizes for ROMs with iNES 1.0 headers
 - The Game Genie codes: a compilation of Galoob's official NES code books, from
   [NES World](http://www.nesworld.com/gamegenie.php), and [GameGenie.com](https://gamegenie.com/cheats/gamegenie/nes/index.html)
-- uthash / utarray by Troy D. Hanson (BSD license), in the menus
-- [JetBrains Mono](https://www.jetbrains.com/lp/mono/), the list font, under the SIL Open Font License 1.1
-- Neuropol, the title font, under CC0 1.0 (public domain dedication)
 
 ## Coding rules
 

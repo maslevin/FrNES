@@ -9,8 +9,6 @@ tools/__pycache__/
 # battery saves, movies and sound captures written while testing
 *.wav
 
-# make frontend
-frontend_build/
 
 # box art and manual textures made by tools/frnes_assets.py
 tools/assets

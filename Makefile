@@ -52,13 +52,13 @@ override KOS_CFLAGS := $(filter-out $(FRNES_OPT_FILTER),$(KOS_CFLAGS)) $(FRNES_O
 # with LDTLB when sq_lock points them somewhere (pvr_list_begin every frame, pvr_txr_load), where mainline writes the
 # UTLB data array from cached code, the pattern that left stray TLB values in RAM; it only takes with KOS built without
 # LTO, docs/building.md)
-# The release's and the frontend's hot code: tools/hot_place.ld, the code placement searched against the simulator's
+# The release's and the chain's hot code: tools/hot_place.ld, the code placement searched against the simulator's
 # traces of 22 movies (integration's tools/simplay; release player A/B on ORANGE 2026-11-24: -0.3 to -6.3 %, faster on
 # all 12 movies), in place of tools/hot_slots.ld's slots, through a copy of the linker script in the build directory
 # (shlelf_place.xc). PLACE= (empty) builds with the slots as before. The slots' checks (tools/hot_frame_check.py,
 # tools/hot_text_check.py) are off for a placed build
 PLACE ?= tools/hot_place.ld
-# The release's and the frontend's data: tools/data_place.data.ld (with .data_end.ld), the data placement searched
+# The release's and the chain's data: tools/data_place.data.ld (with .data_end.ld), the data placement searched
 # together with tools/hot_place.ld against exact data traces of the 22 movies on the players' own build (integration's
 # tools/simplay/data_ld.py; release player A/B on BLUE / RED 2026-11-25 vs the code placement alone: -7 to -11 %), at
 # .hotdata's start; DATA_PLACE= (empty) for none
@@ -136,10 +136,9 @@ RELOBJS = $(addprefix $(RELDIR)/, $(OBJS))
 #   RECORD=1                  record the controller from power on, saved to /pc/recordings/ (see main.c)
 #   PLAYBACK=/pc/recordings/x.frm   replay a recording instead of reading the controller
 REL_FLAGS =
-# the frontend's movie import (movie_bk2.c: .bk2 to .frm before the emulator's handoff) inflates with KOS's zlib port
-# (its header isn't in kos-ports/include); only the frontend has it (12 kB with zlib's inflate)
+# the chain build's zipped games (zip.c) inflate with KOS's zlib port (its header isn't in kos-ports/include). movie_bk2.c
+# (BizHawk's .bk2 to .frm: 1.0.0's menus used it) needs it too, and is in no build now
 MOVIE_ZLIB_INCLUDE = -I$(or $(KOS_PORTS),$(KOS_BASE)/../kos-ports)/zlib/inst/include
-frontend_build/movie_bk2.o: KOS_CFLAGS += $(MOVIE_ZLIB_INCLUDE)
 # the player builds' synthesizer frame out of line (apu_synth.c's apu_synth_frame)
 REL_FLAGS += -DFRNES_SYNTH_OUTLINE
 ifdef ROM
@@ -387,129 +386,10 @@ tools/hot_slots.ld: tools/hot_slots.py tools/hot_frame.txt
 	@mkdir -p $(dir $@)
 	python3 tools/hot_data.py $@ "$(KOS_CC)" "$(KOS_CFLAGS)" $(HOT_DATA_SRCS)
 
-#FRONTEND BUILD SETTINGS (make frontend: the menus in frontend/ over the emulator, release/FrNES.elf)
-# The emulator's objects are built as for release (main.c with FRNES_FRONTEND, which leaves out the player's main);
-# the romdisk has the menus' font and the ROMs in romdisk/
-FEDIR = frontend_build
-FEEXE = $(FEDIR)/FrNES.elf
-FESRCS = $(wildcard frontend/*.c)
-# MONO_FONT=/rd/name.fnt: another monospace font for the lists (its .fnt and pages in frontend/assets)
-ifdef MONO_FONT
-FE_FONT_FLAGS = -DFRNES_MONO_FONT='"$(MONO_FONT)"'
-endif
-# (sd_card.c the menus' alone: in the player's link it moved the hot slots' code, 9_write by 0xb8 bytes)
-FEOBJS = $(addprefix $(FEDIR)/, $(filter-out player_main.o, $(SRCS:.c=.o)) sd_card.o movie_bk2.o $(ASMS:.s=.o) $(FESRCS:.c=.o)) $(FEDIR)/romdisk.o
-
-frontend: $(FEEXE)
-
-# (the menus' build: a fixed .rodata window of its own, as the release's, 32 kB past where .rodata followed its code
-# (0x8c0dc808 at frontend-sd 44c93e80 with 60c4129e), and .hotdata 64 kB later than its next 16 kB block was then
-# (0x8c16c000), through its own FRNES_RODATA_SPAN: the menus' .rodata (fonts, art) is ~0x7c000 bytes, more than the
-# release's span holds. Code growth then moves neither .rodata nor .hotdata, .data, .bss and the heap's start; the link
-# stops when the code reaches the window, or .rodata and the cold code reach .hotdata, tools/data_budget.py reporting
-# the room in both; the span 64 kB more since, 0x98000 -> 0xa8000, for the rest of the mappers' boards)
-RODATA_WINDOW_FRONTEND = $(if $(PLACE),0x8c13c000,0x8c0e4000)
-RODATA_SPAN_FRONTEND = 0xa8000
-$(FEEXE): override KOS_LDFLAGS := $(if $(PLACE),$(subst $(HOT_XC),$(FEDIR)/shlelf_place.xc,$(KOS_LDFLAGS)),$(KOS_LDFLAGS))
-$(FEEXE): RODATA_WINDOW = $(if $(filter 1,$(HOT_SLOTS_LOOSE)),0,$(RODATA_WINDOW_FRONTEND))
-$(FEEXE): HOT_DATA_LDFLAGS += -Wl,--defsym=FRNES_RODATA_SPAN=$(RODATA_SPAN_FRONTEND)
-$(FEEXE): $(if $(PLACE),$(FEDIR)/shlelf_place.xc) $(FEOBJS) $(FEDIR)/frnes_hot_data.ld tools/hot_slots.ld $(wildcard tools/bss_order/*.ld) tools/shlelf_hot.xc tools/hot_frame.txt
-	# (the emulator's .bss in the release's order: the frontend's comes after it, tools/shlelf_hot.xc)
-	cp tools/bss_order/$(BSS_ORDER).ld $(FEDIR)/bss_order.ld
-	$(if $(PLACE),cp $(basename $(PLACE)).hud.ld,: >) $(FEDIR)/frnes_hud_ranges.ld
-	$(if $(DATA_PLACE),cp $(DATA_PLACE),: >) $(FEDIR)/frnes_data_place.ld; $(if $(DATA_PLACE),cp $(DATA_PLACE:.data.ld=.data_end.ld),: >) $(FEDIR)/frnes_data_place_end.ld
-	$(KOS_CC) $(KOS_CFLAGS) $(KOS_LDFLAGS) -L$(FEDIR) $(HOT_DATA_LDFLAGS) $(KOS_START) -o $(FEEXE) $(FEOBJS) -lpng -lz -lm -lbz2 -lkosfat -lsh4zam $(KOS_LIBS)
-	[ -n "$(PLACE)" ] || python3 tools/hot_frame_check.py $(FEDIR)/map.txt $(HOT_DATA_SRCS)
-	$(KOS_STRIP) $(FEEXE)
-
-# the menus are built without LTO: linked into the emulator's LTO they changed its inlining and where its hot data
-# went (before the general rule: make 3.81 takes the first that matches)
-$(FEDIR)/frontend/%.o: frontend/%.c FORCE
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) $(FE_FONT_FLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/%.o: %.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -MMD -MP -o $@ $<
-
-$(FEDIR)/%.o: %.s
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -o $@ $<
-
-# (the player options reach these as in release, so the emulator is built the same way)
-$(FEDIR)/main.o: main.c FORCE
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) $(REL_FLAGS) -DFRNES_FRONTEND -MMD -MP -o $@ $<
-
-$(FEDIR)/apu_synth.o: apu_synth.c FORCE
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) $(REL_FLAGS) -MMD -MP -o $@ $<
-
-$(FEDIR)/vmu_save.o: vmu_save.c FORCE
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) $(REL_FLAGS) -MMD -MP -o $@ $<
-
-$(FEDIR)/sd_card.o: sd_card.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/mapper_boards.o: mapper_boards.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -DFRNES_PLAYER_BUILD -MMD -MP -o $@ $<
-
-$(FEDIR)/input_ports.o: input_ports.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/fds.o: fds.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/frame_hud_perf.o: frame_hud_perf.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -fno-jump-tables -Os -MMD -MP -o $@ $<
-
-$(FEDIR)/mapper_mmc3_sync.o: mapper_mmc3_sync.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -fno-jump-tables -Os -MMD -MP -o $@ $<
-
-$(FEDIR)/nsf.o: nsf.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/game_menu.o: game_menu.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-$(FEDIR)/kos_mainline.o: kos_mainline.c
-	@mkdir -p $(dir $@)
-	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -MMD -MP -o $@ $<
-
-# (genromfs takes one directory: the font and palette from frontend/assets, the ROMs from romdisk/)
-# (rebuilt every time: ROM names have spaces, which make can't take as prerequisites)
-# (assets/. and not assets/: GNU cp copies the directory itself for that, and the menus then find no fonts)
-$(FEDIR)/romdisk.o: FORCE
-	@rm -rf $(FEDIR)/romdisk && mkdir -p $(FEDIR)/romdisk
-	cp -R frontend/assets/. $(FEDIR)/romdisk/
-	-cp romdisk/* $(FEDIR)/romdisk/ 2>/dev/null
-	$(KOS_GENROMFS) -f $(FEDIR)/romdisk.img -d $(FEDIR)/romdisk -v -x .gitignore -x .DS_Store
-	$(KOS_BASE)/utils/bin2c/bin2c $(FEDIR)/romdisk.img $(FEDIR)/romdisk_tmp.c romdisk
-	$(KOS_CC) $(KOS_CFLAGS) -o $(FEDIR)/romdisk_tmp.o -c $(FEDIR)/romdisk_tmp.c
-	$(KOS_CC) -o $@ -r $(FEDIR)/romdisk_tmp.o $(KOS_LIB_PATHS) -Wl,--whole-archive -lromdiskbase
-	rm $(FEDIR)/romdisk_tmp.c $(FEDIR)/romdisk_tmp.o
-
--include $(FEOBJS:.o=.d)
-
-# FrNES's disc, cdi/$(PROJECTNAME).cdi: the frontend (make frontend, without the dev builds' /pc paths) as 1ST_READ.BIN, and
-# whatever else is in iso/ (FrNES/art, FrNES/disksys.rom, your ROMs: docs/box-art-and-manuals.md). Joliet and Rock
-# Ridge for the art's folder names (up to ~60 characters; plain ISO 9660 cuts them at 31). make cdi-player: the
-# stand-alone player's (release/) disc instead
+# the stand-alone player's disc (release/: one built-in ROM, no menus), cdi/$(PROJECTNAME).cdi: the player as 1ST_READ.BIN, and
+# whatever else is in iso/. Joliet and Rock Ridge for long names (plain ISO 9660 cuts them at 31). FrNES with menus is
+# FrCast's disc (make chain's FRNES.BIN beside FRMENU.BIN)
 CDI_TITLE = FRNES
-cdi: frontend | prepcdidir
-	$(KOS_OBJCOPY) -R .stack -O binary $(FEEXE) $(FEDIR)/FrNES.bin
-	$(KOS_BASE)/utils/scramble/scramble $(FEDIR)/FrNES.bin $(ISOBIN)
-	$(MAKE) cdi-image
-
 cdi-player: release | prepcdidir
 	$(KOS_BASE)/utils/scramble/scramble $(RELBIN) $(ISOBIN)
 	$(MAKE) cdi-image
@@ -524,6 +404,6 @@ cdi-image: | prepcdidir
 	cdi4dc $(CDIBOOTSTRAPISO) $(CDIFILE)
 
 clean:
-	# (iso/ keeps what you put on the disc: FrNES/art, your ROMs; only its 1ST_READ.BIN goes)
-	rm -rf debug release cdi $(ISOBIN) $(FEDIR) $(CHDIR) romdisk.*
+	# (iso/ keeps what you put on the disc; only its 1ST_READ.BIN goes)
+	rm -rf debug release cdi $(ISOBIN) $(CHDIR) romdisk.*
 

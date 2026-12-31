@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+// FrNES's version (chain_main.c's start line)
+#define FRNES_VERSION "1.1.0"
+
 /*
  * The emulator as the frontend sees it: settings, and frnes_run to play a game with them.
  */

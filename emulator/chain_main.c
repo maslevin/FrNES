@@ -9,8 +9,8 @@
  * into the block and exec's FrCast back. No menus, fonts or romdisk: FrCast is the menu, and the heap is the game's.
  * Started without a valid block (by hand, a stale one) it goes straight back to the menu program it can find.
  *
- * What frontend/frontend.c's launchEmulatorMovie and frontend/options.c's options_input_to_core did with the menus'
- * options, this does with the blob. Built without LTO (load-time code: kept out of the emulator's hot code).
+ * What FrNES 1.0.0's own menus did with their options (its frontend/frontend.c and options.c), this does with the
+ * blob. Built without LTO (load-time code: kept out of the emulator's hot code).
  */
 #include <kos.h>
 #include <string.h>
@@ -138,7 +138,7 @@ static int frm_new(const char* directory, const char* before, int before_count, 
     return found ? 0 : -1;
 }
 
-// the ports, devices, four players, light gun and sound: frontend/options.c's options_input_to_core, from the blob
+// the ports, devices, four players, light gun and sound, from the blob
 static void input_to_core(void) {
     int moved = 0, plugged[FRNES_PADS];
     for (int port = 0; port < FRNES_PADS; port++) {
@@ -184,11 +184,40 @@ static void input_to_core(void) {
     apu_synth_set_sound_quality((chain.sound_quality <= APU_SYNTH_QUALITY_HIGH) ? chain.sound_quality : APU_SYNTH_QUALITY_STANDARD);
 }
 
-// the blob as the frontend's defaults have it (a block without one, or of another size)
+// the blob with the default settings (a block without one, or of another size)
 static void chain_defaults(void) {
     memset(&chain, 0, sizeof(chain));
     frnes_default_settings(&chain.emulator);
     chain.version = FRNES_CHAIN_VERSION;
+}
+
+// why a game didn't start, as far as its file shows, for the menu's dialog (asked with the SD card still mounted)
+static void failure_reason(const char* path, char* message, size_t size) {
+    snprintf(message, size, "The game couldn't be started.");
+    uint8_t header[16];
+    file_t f = fs_open(path, O_RDONLY);
+    if (f == FILEHND_INVALID) {
+        snprintf(message, size, "The file couldn't be opened.");
+        return;
+    }
+    ssize_t got = fs_read(f, header, sizeof(header));
+    uint32_t file_size = fs_total(f);
+    fs_close(f);
+    const char* extension = strrchr(path, '.');
+    if (extension == NULL) {
+        return;
+    }
+    if (!strcasecmp(extension, ".fds")) {
+        snprintf(message, size, "Check that disksys.rom (the FDS BIOS) is there.");
+    } else if (!strcasecmp(extension, ".nes")) {
+        // (the loader's own rules: the board, the sizes, a truncated file)
+        const char* why = NULL;
+        if ((got != (ssize_t)sizeof(header)) || memcmp(header, "NES\x1a", 4)) {
+            snprintf(message, size, "It doesn't have an iNES header.");
+        } else if ((frnes_rom_support(header, file_size, 0, &why) == FRNES_ROM_UNSUPPORTED) && why) {
+            snprintf(message, size, "%s.", why);
+        }
+    }
 }
 
 int main(int argc, char** argv) {
@@ -197,7 +226,7 @@ int main(int argc, char** argv) {
     // (first: the block, before anything big allocates; it sits under the top of RAM)
     block = malloc(sizeof(*block));
     int have = block ? launch_take(block) : -1;
-    printf("FrNES emulator (chained)%s, %lu ms after its start\n", have == 0 ? "" : ": no launch block",
+    printf("FrNES " FRNES_VERSION " (chained)%s, %lu ms after its start\n", have == 0 ? "" : ": no launch block",
         (unsigned long)(timer_us_gettime64() / 1000));
     if (block == NULL) {
         return 1;
@@ -261,6 +290,11 @@ int main(int argc, char** argv) {
     if (result != 0) {
         printf("FrNES emulator: unable to start [%s]\n", block -> path);
     }
+    char failure[LAUNCH_MESSAGE_LENGTH] = "";
+    if ((result != 0) && !too_big) {
+        failure_reason(block -> path, failure, sizeof(failure));
+        printf("FrNES emulator: %s\n", failure);
+    }
 
     char recorded_path[LAUNCH_MESSAGE_LENGTH];
     const char* recorded = (record && (result == 0) &&
@@ -280,7 +314,7 @@ int main(int argc, char** argv) {
     } else if (too_big) {
         snprintf(block -> message, sizeof(block -> message), "The game is too big for FrNES (6 MB at most).");
     } else if (result != 0) {
-        snprintf(block -> message, sizeof(block -> message), "The game couldn't be started.");
+        snprintf(block -> message, sizeof(block -> message), "%s", failure);
     } else {
         block -> message[0] = '\0';
     }

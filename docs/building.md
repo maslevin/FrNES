@@ -22,12 +22,12 @@ What the released FrNES binaries are built with.
    - `-flto=auto -ffat-lto-objects` (the commented line, enabled)
    - `-freorder-blocks-algorithm=simple`
    - `-fno-omit-frame-pointer` (for `-fomit-frame-pointer`)
-3. Build KOS (`make` in `$KOS_BASE`, including `addons`), then FrNES (`make release`, `make frontend`).
+3. Build KOS (`make` in `$KOS_BASE`, including `addons`), then FrNES (`make chain`; `make release` for the stand-alone player).
 
 `make chain` builds `chain_build/FRNES.BIN`, the emulator FrCast (the Fr-series menu program, `FRMENU.BIN`) launches:
-`emulator/chain_main.c` in place of the menus. It takes the launch block (`emulator/launch_abi.c`, FrCast's, unchanged)
+with `emulator/chain_main.c` as its `main()`. FrNES has no front menus of its own. It takes the launch block (`emulator/launch_abi.c`, FrCast's, unchanged)
 and the settings in it (`frnes_chain_settings_t` in `emulator/frnes.h`), plays the game, and execs FrCast back with
-the result, the ROM's CRC32 and the settings as the game left them. `make chain-pc PCDIR=dir` copies `FRNES.BIN` into
+the result, the ROM's CRC32 and the settings as the game left them, or why the game didn't start. `make chain-pc PCDIR=dir` copies `FRNES.BIN` into
 dc-tool-ip's `-m` folder, beside `FRMENU.BIN`. `frnes_chain_settings_t` is shared with FrCast
 (`frontend/abi/frnes_settings.h`, checked by its `tools/abi_check.sh`): change both, and `FRNES_CHAIN_VERSION`, together.
 The chain build also plays zipped games (`emulator/zip.c`, with `FRNES_ZIP` defined only there, so the release build
