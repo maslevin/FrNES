@@ -487,9 +487,10 @@ $(FEDIR)/kos_mainline.o: kos_mainline.c
 
 # (genromfs takes one directory: the font and palette from frontend/assets, the ROMs from romdisk/)
 # (rebuilt every time: ROM names have spaces, which make can't take as prerequisites)
+# (assets/. and not assets/: GNU cp copies the directory itself for that, and the menus then find no fonts)
 $(FEDIR)/romdisk.o: FORCE
 	@rm -rf $(FEDIR)/romdisk && mkdir -p $(FEDIR)/romdisk
-	cp -R frontend/assets/ $(FEDIR)/romdisk/
+	cp -R frontend/assets/. $(FEDIR)/romdisk/
 	-cp romdisk/* $(FEDIR)/romdisk/ 2>/dev/null
 	$(KOS_GENROMFS) -f $(FEDIR)/romdisk.img -d $(FEDIR)/romdisk -v -x .gitignore -x .DS_Store
 	$(KOS_BASE)/utils/bin2c/bin2c $(FEDIR)/romdisk.img $(FEDIR)/romdisk_tmp.c romdisk
