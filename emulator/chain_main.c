@@ -191,7 +191,8 @@ static void chain_defaults(void) {
     chain.version = FRNES_CHAIN_VERSION;
 }
 
-// why a game didn't start, as far as its file shows, for the menu's dialog (asked with the SD card still mounted)
+// why a game didn't start, as far as its file shows, for the menu's dialog (asked with the SD card still mounted; FrCast
+// shows a message's first 47 characters over its list: the reason first)
 static void failure_reason(const char* path, char* message, size_t size) {
     snprintf(message, size, "The game couldn't be started.");
     uint8_t header[16];
@@ -254,7 +255,7 @@ static int bk2_convert(const char* bk2, const char* rom_path, char* message, siz
     free(rom);
     char sha1[48];
     if (movie_bk2_to_frm(bk2, crc, MOVIE_FRM_TEMP, sha1, sizeof(sha1)) != 0) {
-        snprintf(message, size, "The movie can't be played: %s.", movie_bk2_why());
+        snprintf(message, size, "Movie: %s.", movie_bk2_why());
         return -1;
     }
     return 0;
