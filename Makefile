@@ -356,7 +356,8 @@ $(RELDIR)/zip.o: zip.c | prepreldir
 
 # (with its own copy of input_recording.c, only movie_bk2_* seen from outside: calls into the emulator's would make them
 # visible to the LTO link, which then compiled hot code differently (timer_cpu_run, mmc1_write, the boards). In last/,
-# its cold sections renamed, for tools/shlelf_hot.xc to place it after everything else: no emulator code moves)
+# its cold sections renamed, for tools/shlelf_hot.xc to place it after everything else: the emulator's hot code and data
+# stay where they were. The C library functions it brings in still come before fds.o's, which moved by 0x5c0)
 $(RELDIR)/last/movie_bk2.o: movie_bk2.c input_recording.c | prepreldir
 	@mkdir -p $(dir $@)
 	$(KOS_CC) -c $(KOS_CFLAGS) $(MOVIE_ZLIB_INCLUDE) $(KOS_LDFLAGS) -fno-lto -o $(RELDIR)/movie_bk2_only.o $<
