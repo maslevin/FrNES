@@ -33,10 +33,15 @@ FrNES makes the folders it writes to by itself.
 | Buttons | What they do (as first set) |
 | --- | --- |
 | **A+B+X+Y+Start** | end the game and go back to FrCast |
-| **LT+RT** | the game menu: save states, cheats, the picture, reset |
+| **LT+RT** | the game menu: save states, cheats, the picture, controls, reset |
 | **RT** held | flip the disk in a Famicom Disk System game; the frame display in the others |
 
 FrCast's Controls page for the NES changes these, and every button.
+
+**CONTROLS** in the game menu changes a player's buttons without leaving the game: A, B, Select, Start, the turbo buttons
+and their speed, and whether the analog stick moves the D-pad. Press **A** on a button's line, then the button you want; left
+and right go through all the choices. **DEFAULTS** puts that player's buttons back as first set. FrCast gets the changes when
+you go back to it.
 
 ## The Zapper
 

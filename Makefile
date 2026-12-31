@@ -107,13 +107,13 @@ HOT_DATA_LDFLAGS = -Wl,--defsym=FRNES_HEAP_AT=$(HEAP_AT) -Wl,--defsym=FRNES_RODA
 
 SRCS = main.c player_main.c frnes_settings.c vmu_save.c save_indicator.c frame_hud.c cartridge.c cpu.c cpu_exact.c ppu.c apu.c apu_synth.c video.c memory.c mapper.c mapper_boards.c fds.c nsf.c game_menu.c 6502_readbyte.c 6502_readword.c 6502_writebyte.c input_recording.c state.c state_hotkeys.c gamegenie.c state_core.c movie.c frame_hud_perf.c mapper_mmc3_sync.c input_ports.c kos_mainline.c
 ASMS = 6502_core.s
-OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) romdisk.o 
+OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) last/pad_menu.o romdisk.o 
 # CHAIN=1 (make chain's build, in chain_build/emu): chain_main.c in place of the player's main, with the launch block
 # (launch_abi.c, FrCast's) and the SD card; no romdisk (FrCast is the menu: chain_main.c)
 ifeq ($(CHAIN),1)
 # (and zipped games, zip.c: cartridge.c reads them when FRNES_ZIP is defined; BizHawk's movies, movie_bk2.c)
 SRCS := $(filter-out player_main.c,$(SRCS)) chain_main.c launch_abi.c sd_card.c zip.c
-OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) last/movie_bk2.o
+OBJS = $(SRCS:.c=.o) $(ASMS:.s=.o) last/movie_bk2.o last/pad_menu.o
 override KOS_CFLAGS += -DFRNES_ZIP
 endif
 PROJECTNAME = SH4_6502
@@ -177,6 +177,11 @@ endif
 # HANG_TEST=N: hang with interrupts masked at frame N (for the watchdog in record / playback builds)
 ifdef HANG_TEST
 REL_FLAGS += -DFRNES_HANG_TEST=$(HANG_TEST)
+endif
+# MENU_TEST=N: the game menu opened at frame N and its controls page worked by a script (game_menu.c), the pads' mappings
+# printed before and after; with FPS_LOG=1 and MAX_FRAMES
+ifdef MENU_TEST
+override KOS_CFLAGS += -DFRNES_MENU_TEST=$(MENU_TEST)
 endif
 # HW_WATCHDOG=1: record / playback builds arm the SH4's watchdog, which resets the console on a hang (main.c)
 ifdef HW_WATCHDOG
@@ -250,6 +255,10 @@ $(DBGDIR)/nsf.o: nsf.c | prepdbgdir
 	$(KOS_CC) -c $(KOS_CFLAGS) $(DBGCFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
 
 $(DBGDIR)/game_menu.o: game_menu.c | prepdbgdir
+	$(KOS_CC) -c $(KOS_CFLAGS) $(DBGCFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
+
+$(DBGDIR)/last/pad_menu.o: pad_menu.c pad_menu.h frnes.h | prepdbgdir
+	@mkdir -p $(dir $@)
 	$(KOS_CC) -c $(KOS_CFLAGS) $(DBGCFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
 
 $(DBGDIR)/kos_mainline.o: kos_mainline.c | prepdbgdir
@@ -365,6 +374,11 @@ $(RELDIR)/last/movie_bk2.o: movie_bk2.c input_recording.c | prepreldir
 	$(KOS_CC_BASE)/bin/$(KOS_CC_PREFIX)-ld -EL -r -o $@ $(RELDIR)/movie_bk2_only.o $(RELDIR)/movie_bk2_recording.o
 	$(KOS_OBJCOPY) --wildcard --keep-global-symbol='_movie_bk2_*' \
 		--rename-section '.text.~frnes_cold=.text.last' --rename-section '.bss.~frnes_cold=.bss.last' $@
+
+# (the game menu's controls page: there too, for the same reasons)
+$(RELDIR)/last/pad_menu.o: pad_menu.c pad_menu.h frnes.h | prepreldir
+	@mkdir -p $(dir $@)
+	$(KOS_CC) -c $(KOS_CFLAGS) $(KOS_LDFLAGS) -fno-lto -o $@ $<
 
 # THE CHAIN (FrCast, the Fr-series menu program FRMENU.BIN, is FrNES's menu there: FrCast's docs/joining.md has the
 # hand-off): chain_build/FRNES.BIN, the raw binary FrCast exec's beside itself (/pc, /cd or /sd/FrCast), and FRNES.ELF.

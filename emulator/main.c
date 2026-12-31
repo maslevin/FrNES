@@ -1185,6 +1185,19 @@ FRNES_HOT(zz_main) __attribute__((noinline)) int frnes_run_movie(const char* rom
             }
             video_crumb_frame = frames;
             video_crumb(CRUMB_FRAME_BEGIN);
+#ifdef FRNES_MENU_TEST
+            if ((frames == 1) || (frames == FRNES_MENU_TEST + 60)) {
+                for (int i = 0; i < FRNES_PADS; i++) {
+                    const frnes_pad_mapping_t* p = &frnes_settings.pads[i];
+                    printf("MENU TEST frame %lu player %d: A %lx B %lx Select %lx/%u stick %u turbo %x rate %x\n", (unsigned long)frames, i + 1,
+                        (unsigned long)p -> a_buttons, (unsigned long)p -> b_buttons, (unsigned long)p -> select_buttons,
+                        p -> select_on_left_trigger, p -> analog_dpad, p -> turbo_buttons, p -> turbo_rate);
+                }
+            }
+            if (frames == FRNES_MENU_TEST) {
+                state_action = STATE_HOTKEY_MENU;
+            }
+#endif
 #ifdef FRNES_HANG_TEST
             // (a hang with interrupts masked at that frame: the SH4 watchdog has to reset the console)
             if (frames == FRNES_HANG_TEST) {

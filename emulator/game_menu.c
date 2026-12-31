@@ -23,6 +23,7 @@
 #include "cartridge.h"
 #include "input.h"
 #include "mapper.h"
+#include "pad_menu.h"
 
 /*
  * The text as a VQ texture whose codebook entries are 4 texels in a row (the NES picture's layout, video.c): an index
@@ -41,7 +42,7 @@
 #define MENU_LINE 12
 #define MENU_SCALE 2.0f
 
-enum { ITEM_RESUME, ITEM_SAVE, ITEM_LOAD, ITEM_SLOT, ITEM_CODE, ITEM_ZAPPER, ITEM_PICTURE, ITEM_SMOOTH, ITEM_HUD, ITEM_RESET, ITEM_DISK, ITEM_EXIT };
+enum { ITEM_RESUME, ITEM_SAVE, ITEM_LOAD, ITEM_SLOT, ITEM_CODE, ITEM_ZAPPER, ITEM_PICTURE, ITEM_SMOOTH, ITEM_HUD, ITEM_CONTROLS, ITEM_RESET, ITEM_DISK, ITEM_EXIT };
 
 typedef struct {
     uint8_t kind, code;
@@ -51,10 +52,12 @@ typedef struct {
 static struct {
     pvr_ptr_t texture;          // the codebook, then the indices
     uint8_t* indices;           // (in RAM, on the heap while the menu is open)
-    menu_item_t items[16];
-    uint32_t count, selected;
+    menu_item_t items[20];
+    uint8_t count, selected;
     // the Game Genie codes switched off (bit per code), for the game (crc) they were switched for
     uint8_t codes_off;
+    // the controls page is showing (pad_menu.c)
+    uint8_t controls;
     uint32_t codes_crc;
 } menu FRNES_COLD_BSS;
 
@@ -84,6 +87,7 @@ static void menu_items() {
     menu.items[menu.count++] = (menu_item_t){ ITEM_PICTURE, 0 };
     menu.items[menu.count++] = (menu_item_t){ ITEM_SMOOTH, 0 };
     menu.items[menu.count++] = (menu_item_t){ ITEM_HUD, 0 };
+    menu.items[menu.count++] = (menu_item_t){ ITEM_CONTROLS, 0 };
     menu.items[menu.count++] = (menu_item_t){ ITEM_RESET, 0 };
     if (cartridge_mapper_number == 20) {
         menu.items[menu.count++] = (menu_item_t){ ITEM_DISK, 0 };
@@ -105,8 +109,19 @@ static void menu_put(uint32_t line, uint32_t col, const char* str, uint32_t ink)
 
 static void menu_text() {
     memset(menu.indices, 0, MENU_ROW_BYTES * MENU_TEXTURE_H);
+    char line[MENU_TEXTURE_W / 8 + 1];
+    if (menu.controls) {
+        uint32_t rows = pad_menu_rows();
+        menu_put(0, 0, pad_menu_title, MENU_INK_TITLE);
+        for (uint32_t i = 0; i < rows; i++) {
+            pad_menu_text(i, line, sizeof(line));
+            menu_put(i + 2, 1, line, (i == pad_menu_selected()) ? MENU_INK_CHOSEN : MENU_INK_TEXT);
+        }
+        menu_put(rows + 3, 0, pad_menu_hint(), MENU_INK_TITLE);
+        pvr_txr_load(menu.indices, (uint8_t*)menu.texture + MENU_CODEBOOK, MENU_ROW_BYTES * MENU_TEXTURE_H);
+        return;
+    }
     menu_put(0, 0, "     GAME MENU", MENU_INK_TITLE);
-    char line[MENU_COLUMNS + 1];
     const char (*codes)[9] = frnes_cheats();
     for (uint32_t i = 0; i < menu.count; i++) {
         const menu_item_t* item = &menu.items[i];
@@ -131,6 +146,7 @@ static void menu_text() {
             } break;
             case ITEM_SMOOTH: snprintf(line, sizeof(line), "FILTERING      %s", frnes_settings.bilinear ? "BILINEAR" : "OFF"); break;
             case ITEM_HUD: snprintf(line, sizeof(line), "FRAME DISPLAY  %s", frame_hud_mode() ? "ON" : "OFF"); break;
+            case ITEM_CONTROLS: strcpy(line, pad_menu_title + PAD_MENU_TITLE_INDENT); break;
             case ITEM_RESET: snprintf(line, sizeof(line), "RESET"); break;
             case ITEM_DISK: snprintf(line, sizeof(line), "NEXT DISK SIDE"); break;
             case ITEM_EXIT: snprintf(line, sizeof(line), "EXIT TO MENUS"); break;
@@ -171,9 +187,15 @@ static void menu_quad(float x, float y, float w, float h, uint32_t argb, float u
     v.x = x + w; v.y = y;     v.u = u1;   v.v = 0.0f; pvr_prim(&v, sizeof(v));
 }
 
+// the panel's height in lines (the controls page has one more under its rows)
+static uint32_t menu_lines(void) {
+    return menu.controls ? (pad_menu_rows() + 4) : (menu.count + 3);
+}
+
 // (frame_hud_overlay while the menu is open)
 static void menu_draw(void) {
-    const float w = MENU_COLUMNS * 8 * MENU_SCALE, h = (menu.count + 3) * MENU_LINE * MENU_SCALE;
+    const float w = MENU_COLUMNS * 8 * MENU_SCALE, h = menu_lines() * MENU_LINE * MENU_SCALE;
+    const uint32_t selected = menu.controls ? pad_menu_selected() : menu.selected;
     const float x = (640.0f - w) / 2.0f, y = (480.0f - h) / 2.0f;
     pvr_poly_cxt_t context;
     pvr_poly_hdr_t header;
@@ -182,12 +204,12 @@ static void menu_draw(void) {
     pvr_prim(&header, sizeof(header));
     menu_quad(x - 12.0f, y - 12.0f, w + 24.0f, h + 12.0f, 0xd0000000, 0, 0);
     // (the chosen item's bar)
-    menu_quad(x, y + (menu.selected + 2) * MENU_LINE * MENU_SCALE - 4.0f, w, MENU_LINE * MENU_SCALE, 0xa0207020, 0, 0);
+    menu_quad(x, y + (selected + 2) * MENU_LINE * MENU_SCALE - 4.0f, w, MENU_LINE * MENU_SCALE, 0xa0207020, 0, 0);
     pvr_poly_cxt_txr(&context, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_VQ_ENABLE,
         MENU_TEXTURE_W, MENU_TEXTURE_H, menu.texture, PVR_FILTER_NONE);
     pvr_poly_compile(&header, &context);
     pvr_prim(&header, sizeof(header));
-    const float th = (menu.count + 3) * MENU_LINE;
+    const float th = menu_lines() * MENU_LINE;
     menu_quad(x, y, MENU_TEXTURE_W * MENU_SCALE, th * MENU_SCALE, 0xffffffff, 1.0f, th / MENU_TEXTURE_H);
 }
 
@@ -225,10 +247,47 @@ static void menu_disk_side() {
     frame_hud_message(message, 120);
 }
 
+#ifdef FRNES_MENU_TEST
+// (MENU_TEST: the controls page worked by a script, half a second a press; main.c prints the pads before and after)
+static const uint32_t menu_test_script[] = { 0, CONT_DPAD_UP, CONT_DPAD_UP, CONT_DPAD_UP, 0, CONT_A,
+    // BUTTON A waits for a button, X: taken from B
+    0, CONT_DPAD_DOWN, CONT_A, 0, CONT_X, 0,
+    // SELECT waits, the left trigger: its own alone; START waits, Y
+    CONT_DPAD_DOWN, CONT_DPAD_DOWN, CONT_A, 0, PAD_MENU_LT, 0, CONT_DPAD_DOWN, CONT_A, CONT_Y, 0,
+    // TURBO A on B, TURBO B on C, 10 a second, the stick moves
+    CONT_DPAD_DOWN, CONT_DPAD_RIGHT, CONT_DPAD_RIGHT, CONT_DPAD_DOWN, CONT_DPAD_LEFT, CONT_DPAD_LEFT, CONT_DPAD_DOWN, CONT_DPAD_LEFT,
+    CONT_DPAD_DOWN, CONT_A, 0, 0, 0, 0,
+    // player 2, Button A one choice on; back; the menu closed
+    CONT_DPAD_DOWN, CONT_DPAD_DOWN, CONT_DPAD_DOWN, CONT_A, CONT_DPAD_DOWN, CONT_DPAD_RIGHT, 0, 0, CONT_B, 0, CONT_B };
+
+static uint32_t menu_test_buttons(void) {
+    static uint32_t calls;
+    uint32_t at = calls / 30, press = (calls % 30) < 5;
+    calls++;
+    if (at >= sizeof(menu_test_script) / sizeof(menu_test_script[0])) {
+        return press ? CONT_START : 0;
+    }
+    return press ? menu_test_script[at] : 0;
+}
+#endif
+
+// the first controller's buttons; on the controls page any controller's, their triggers too (each player sets their own)
 static uint32_t menu_buttons() {
-    maple_device_t* pad = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    cont_state_t* state = pad ? (cont_state_t*)maple_dev_status(pad) : NULL;
-    return state ? state -> buttons : 0;
+#ifdef FRNES_MENU_TEST
+    return menu_test_buttons();
+#endif
+    uint32_t buttons = 0;
+    for (int i = 0; i < (menu.controls ? 4 : 1); i++) {
+        maple_device_t* pad = maple_enum_type(i, MAPLE_FUNC_CONTROLLER);
+        cont_state_t* state = pad ? (cont_state_t*)maple_dev_status(pad) : NULL;
+        if (state) {
+            buttons |= state -> buttons;
+            if (menu.controls) {
+                buttons |= ((state -> ltrig > 128) ? PAD_MENU_LT : 0) | ((state -> rtrig > 128) ? PAD_MENU_RT : 0);
+            }
+        }
+    }
+    return buttons;
 }
 
 int game_menu_run(void) {
@@ -253,6 +312,7 @@ int game_menu_run(void) {
     }
     menu_items();
     menu.selected = 0;
+    menu.controls = 0;
     menu_text();
     int muted = apu_synth_muted;
     apu_synth_muted = 1;
@@ -268,6 +328,16 @@ int game_menu_run(void) {
         uint32_t pressed = buttons & ~held;
         held = buttons;
         if (!pressed) {
+            continue;
+        }
+        if (menu.controls) {
+            int leave = pad_menu_input(pressed);
+            if (leave != PAD_MENU_STAY) {
+                menu.controls = 0;
+                done = (leave == PAD_MENU_CLOSE);
+            }
+            pvr_wait_ready();
+            menu_text();
             continue;
         }
         const menu_item_t* item = &menu.items[menu.selected];
@@ -302,6 +372,12 @@ int game_menu_run(void) {
                 case ITEM_RESUME: done = 1; break;
                 case ITEM_SAVE: state_slot_save(state_slot); done = 1; break;
                 case ITEM_LOAD: done = (state_slot_load(state_slot) == 0); break;
+                case ITEM_CONTROLS:
+                    pad_menu_open();
+                    menu.controls = 1;
+                    // (what another controller is holding doesn't count until let go)
+                    held = menu_buttons();
+                    break;
                 case ITEM_RESET: menu_reset(); done = 1; break;
                 case ITEM_DISK: menu_disk_side(); done = 1; break;
                 case ITEM_EXIT: done = exit_game = 1; break;

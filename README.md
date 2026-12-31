@@ -46,7 +46,7 @@ The picture is the emulator's own frame, read back from the console.
 - Game Genie codes, typed in or chosen from the official code books' lists
 - Movies: recording to an SD card, and playing FrNES (.frm) and BizHawk (.bk2, NesHawk core) movies
 - Zipped games (one game to a zip)
-- An in-game menu: save states, cheats, reset, the picture mode and smoothing
+- An in-game menu: save states, cheats, controls, reset, the picture mode and smoothing
 - Turbo buttons, and remappable controls for each port
 - Picture modes (full screen, exact 2x, 8:7) and bilinear smoothing
 - Box art and manuals for your games, in FrCast ([docs/box-art-and-manuals.md](docs/box-art-and-manuals.md))
